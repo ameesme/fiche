@@ -39,14 +39,14 @@ The search index is made from those files and can be thrown away. Delete the
 
 Upload in the browser, or put files anywhere under `data/` and hit Scan.
 
-| Source | You need | Checked against |
-| --- | --- | --- |
-| Claude | every zip from the export | a real export |
-| Claude Code, Codex, pi | `./sync.sh` | real sessions |
-| ChatGPT | the export zip or zips | documented format, made-up data |
-| DeepSeek | the export zip, old and v3 layout | open source parsers, made-up data |
-| Grok | the export zip | open source parsers, made-up data |
-| Gemini | Google Takeout, My Activity, Gemini Apps, as JSON | open source parsers, made-up data |
+| Source | You need |
+| --- | --- |
+| Claude | every zip from the export |
+| Claude Code, Codex, pi | `./sync.sh` |
+| ChatGPT | the export zip or zips |
+| DeepSeek | the export zip, old and v3 layout |
+| Grok | the export zip |
+| Gemini | Google Takeout, My Activity, Gemini Apps, as JSON |
 
 A newer export updates the chats you already have. Chats that are missing from
 it, because you deleted them at the provider, stay in the archive.
