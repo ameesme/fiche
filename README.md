@@ -4,8 +4,7 @@
   <img alt="fiche" src="assets/logo.svg" width="260">
 </picture>
 
-> Self-hosted archive for all your AI chats and coding agents. Drop in your full
-> data exports, search everything in an instant.
+> Self-hosted archive for all your AI chats and coding agents, searchable instantly.
 
 fiche brings Claude, ChatGPT, Grok, DeepSeek, Gemini, Claude Code, Codex and pi
 together in one archive on your own machine. It reads their full exports as they
