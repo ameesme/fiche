@@ -31,7 +31,7 @@ body {
   font: 16px/1.45 var(--sans);
 }
 
-main { overflow-y: auto; }
+main { grid-row: 2; overflow-y: auto; }
 a { color: inherit; }
 h1, h2, h3, h4, strong, b { font-size: inherit; font-weight: 600; }
 

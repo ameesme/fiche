@@ -254,7 +254,7 @@ async function load(limit = 50) {
       drawFilters()
       $('results').innerHTML = total || !(state.q || picks().length) ? '' : `<li><p class="none">${picks().length ? 'Nothing found with these filters.' : 'No single message has all of these words.'}</p></li>`
       if (!reading()) scroller().scrollTop = 0
-      if (filtering() && !away) place()
+      if (filtering()) place()
       $('dock-count').textContent = $('count').textContent = state.q ? `${plural(data.total.hits, 'hit')} in ${plural(total, 'chat')}` : plural(total, 'chat')
       if (!polling) say(total ? $('count').textContent : 'No conversations found')
     }
@@ -553,6 +553,7 @@ const toggle = (key, value) => change({ [key]: state[key].includes(value) ? stat
 let typing
 $('q').addEventListener('input', () => {
   clearTimeout(typing)
+  if ($('archive').hidden) location.hash = '#/'
   typing = setTimeout(() => change({ q: $('q').value.trim() }), 150)
 })
 $('all').addEventListener('change', () => change({ all: $('all').checked ? '1' : '' }))
@@ -606,8 +607,6 @@ for (const handle of document.querySelectorAll('.handle')) {
   })
 }
 
-let away = false
-
 function place() {
   $('sidebar').style.setProperty('--sidebar-top', `${$('months').getBoundingClientRect().top}px`)
 }
@@ -615,8 +614,6 @@ function place() {
 function showFilters(open) {
   if (open === filtering()) return
   if (open) place()
-  away = open && $('months').getBoundingClientRect().top <= document.querySelector('main').getBoundingClientRect().top
-  document.querySelector('.search').inert = away
   document.body.classList.toggle('is-filtering', open)
   $('filter-toggle').setAttribute('aria-expanded', open)
   document.querySelectorAll('#months, #results').forEach((other) => { other.inert = open })
@@ -718,7 +715,7 @@ $('reader').addEventListener('keydown', (event) => {
 })
 addEventListener('keydown', (event) => {
   if (event.key !== '/' || event.altKey || event.ctrlKey || event.metaKey || event.target.matches('input:not([type=checkbox])')) return
-  if ($('archive').hidden || (narrow.matches && document.body.classList.contains('is-reading'))) return
+  if (narrow.matches && document.body.classList.contains('is-reading')) return
   event.preventDefault()
   $('q').focus()
   $('q').select()

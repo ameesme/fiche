@@ -11,17 +11,14 @@
 <body>
 <a id="skip-link" class="skip-link visually-hidden" href="#results">Skip to conversations</a>
 <p id="announce" class="visually-hidden" role="status"></p>
-<header class="masthead">
-  <a class="brand" href="#/">fiche</a>
+<header class="search" role="search">
+  <input id="q" class="field" type="search" placeholder="Search" aria-keyshortcuts="/" aria-label="Search the archive" autocomplete="off" spellcheck="false">
+  <span id="count" class="count"></span>
   <a id="import-link" class="import-link" href="#/import" aria-label="Import" title="Import"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M10 13V2.5M5.5 7 10 2.5 14.5 7M2.5 13v4.5h15V13"/></svg></a>
 </header>
 <main>
   <section id="archive" class="archive">
     <h1 class="visually-hidden">Archive</h1>
-    <div class="search" role="search">
-      <input id="q" class="field" type="search" placeholder="Search" aria-keyshortcuts="/" aria-label="Search the archive" autocomplete="off" spellcheck="false">
-      <span id="count" class="count"></span>
-    </div>
     <div class="panes">
       <nav id="months" class="months" aria-label="Months"></nav>
       <div id="dock" class="dock">

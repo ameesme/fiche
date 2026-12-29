@@ -1,28 +1,12 @@
 .skip-link:focus { position: absolute; top: 8px; left: 8px; z-index: 9; padding: 4px 10px; background: var(--fg); color: var(--bg); }
 
-@scope (.masthead) {
-  :scope { display: flex; justify-content: space-between; align-items: center; height: 43px; padding-inline: var(--gutter); }
-  a { text-decoration: none; }
-  .brand { font-weight: 600; }
-
-  .import-link {
-    display: flex;
-    margin: -6px;
-    padding: 6px;
-
-    &[aria-current] { background: var(--fg); color: var(--bg); }
-  }
-}
-
 @scope (.search) {
   :scope {
     display: flex;
     align-items: center;
     gap: var(--gutter);
-    padding: 0 var(--gutter) var(--gutter);
+    padding: var(--gutter);
     border-bottom: var(--rule);
-
-    @media (width < 860px) { border-bottom: 0; }
   }
 
   .field {
@@ -50,11 +34,17 @@
 
   .count {
     flex: none;
-    min-width: 150px;
     font-size: 14px;
-    text-align: right;
 
     @media (width < 860px) { display: none; }
+  }
+
+  .import-link {
+    display: flex;
+    margin: -6px;
+    padding: 6px;
+
+    &[aria-current] { background: var(--fg); color: var(--bg); }
   }
 }
 

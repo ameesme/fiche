@@ -12,7 +12,7 @@
       overscroll-behavior: contain;
       scroll-padding-left: 56px;
       touch-action: pan-x;
-      border-block: var(--rule);
+      border-bottom: var(--rule);
       background: var(--bg);
       font-size: 13px;
     }

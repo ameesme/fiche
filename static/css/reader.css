@@ -21,7 +21,7 @@
     border-bottom: var(--rule);
     background: var(--bg);
 
-    @media (width < 860px) { padding-left: var(--gutter); border-top: var(--rule); }
+    @media (width < 860px) { padding-left: var(--gutter); }
   }
 
   .title { flex: 1; min-width: 0; font-size: 20px; }
