@@ -6,3 +6,6 @@ dist
 homeassistant
 docs
 assets
+.github
+repository.yaml
+LICENSE

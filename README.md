@@ -22,8 +22,16 @@ Open http://localhost:4747, click the import icon in the top right corner and
 drop in an export. The import page explains where each provider hides the
 button for it.
 
-**Home Assistant**: fiche also runs as an app with a sidebar panel, behind
-Home Assistant's own login. See [homeassistant](homeassistant/README.md).
+### Home Assistant
+
+fiche also runs as an app with a sidebar panel, behind Home Assistant's own
+login.
+
+[![Add the fiche repository to your Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fameesme%2Ffiche)
+
+Add the repository with the button, then install **fiche** from the app store.
+[The app's documentation](homeassistant/DOCS.md) covers sending your coding
+agents' sessions to it.
 
 ## How it works
 

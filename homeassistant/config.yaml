@@ -1,7 +1,9 @@
 name: fiche
 version: "0.1.0"
 slug: fiche
-description: Personal archive for AI chats, search everything
+description: Archive for all your AI chats and coding agents, searchable instantly
+url: https://github.com/ameesme/fiche
+image: ghcr.io/ameesme/fiche
 arch:
   - amd64
   - aarch64
