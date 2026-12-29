@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.4
+
+- Searching for a single letter is much faster.
+- Uses less memory while importing and when opening long sessions.
+- Files that could not be read for a moment are tried again.
+- Chats in an unknown format are reported instead of skipped silently.
+- Uploads report what they added, and refused files say why.
+- Shows progress while the index is rebuilt, and rebuilds a damaged one.
+- Stops right away instead of after ten seconds.
+- Searching for only `-word` lists every chat without it.
+
+The index is rebuilt once after this update.
+
 ## 0.1.3
 
 - `sync.sh` moved to `etl/sync.sh`. Nothing else changes.

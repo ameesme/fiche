@@ -9,7 +9,10 @@ copy() {
     [ -e "$target" ] && [ ! "$1/$file" -nt "$target" ] && continue
     mkdir -p "$(dirname "$target")"
     cp -cp "$1/$file" "$target.part" 2>/dev/null || cp -p "$1/$file" "$target.part" || { echo "failed: $1/$file" >&2; continue; }
-    if [ -e "$target" ] && [ "$(wc -c < "$target.part")" -lt "$(wc -c < "$target")" ]; then mv "$target" "$target.$(date +%s).old"; fi
+    if [ -e "$target" ] && [ "$(wc -c < "$target.part")" -lt "$(wc -c < "$target")" ]; then
+      case "$target" in *.jsonl.zst) end=.jsonl.zst ;; *.jsonl) end=.jsonl ;; *) end="" ;; esac
+      mv "$target" "${target%"$end"}.$(date +%s)$end"
+    fi
     mv "$target.part" "$target"
   done
   echo "$2: $(find "data/agents/$2" -type f | wc -l | tr -d ' ') files"

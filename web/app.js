@@ -25,6 +25,7 @@ let opened = ''
 let latest = 0
 let polling = false
 let scanned = false
+let refused = []
 let range = []
 let separated = ''
 let dated = ''
@@ -422,10 +423,11 @@ async function open(id, focus) {
     <div class="meta" role="group" aria-label="Filter on this conversation"><time>${date(c.created, true)}</time>${tags}</div>
     ${hits.size ? `<div class="hits"><button data-jump aria-keyshortcuts="n">Next hit</button><button data-jump="back" aria-keyshortcuts="p">Previous hit</button><span id="hit"></span></div>` : ''}
     <div class="turns">${drawTurns(c.messages)}</div>${drawSummary(c)}`
-  const texts = new Map(c.messages.map((m) => [String(m.id), m.text]))
-  $('reader').querySelectorAll('details[data-id]').forEach((d) => d.addEventListener('toggle', () => {
+  $('reader').querySelectorAll('details[data-id]').forEach((d) => d.addEventListener('toggle', async () => {
     if (d.querySelector('pre')) return
-    d.append(Object.assign(document.createElement('pre'), { textContent: texts.get(d.dataset.id) }))
+    const pre = document.createElement('pre')
+    d.append(pre)
+    pre.textContent = await get(`api/message/${d.dataset.id}`).then(({ text }) => text, (error) => error.message)
     highlight()
   }))
   highlight()
@@ -465,7 +467,9 @@ async function loadMeta() {
   const line = (text) => `<p class="entry">${escape(text)}</p>`
   const list = (text, paths) => paths.length ? `<details><summary>${text}</summary><pre>${escape(paths.join('\n'))}</pre></details>` : ''
   const result = status.total ? `Scan finished: read ${plural(status.total, 'file')}, ${plural(status.added, 'conversation')} added or updated.` : 'Scan finished, nothing new.'
-  $('status').innerHTML = (status.running ? line(`Reading ${status.done + 1} of ${status.total}: ${status.file ?? ''}`) : scanned ? line(result) : '')
+  if (status.running && status.total) $('dock-count').textContent = $('count').textContent = `Reading ${Math.min(status.done + 1, status.total)} of ${status.total}`
+  $('status').innerHTML = refused.map(line).join('')
+    + (status.running ? line(status.file ? `Reading ${status.done + 1} of ${status.total}: ${status.file}` : 'Scanning') : status.error ? line(status.error) : scanned ? line(result) : '')
     + list(plural(problems.length, 'problem'), problems)
     + (scanned && !status.running ? list(`${plural(empty.length, 'file')} skipped, no conversations inside`, empty) : '')
   return status.running
@@ -493,17 +497,18 @@ async function post(path, body) {
 }
 
 async function upload(files) {
-  try {
-    for (const file of files) {
-      $('status').innerHTML = `<p class="entry">Uploading ${escape(file.name)}</p>`
-      say(`Uploading ${file.name}`)
+  refused = []
+  for (const file of files) {
+    $('status').innerHTML = `<p class="entry">Uploading ${escape(file.name)}</p>`
+    say(`Uploading ${file.name}`)
+    try {
+      if (!/\.(zip|json|jsonl|jsonl\.zst)$/i.test(file.name)) throw new Error('expected a .zip, .json, .jsonl or .jsonl.zst file')
       await post(`api/import?${new URLSearchParams({ name: file.name })}`, file)
+    } catch (error) {
+      refused.push(`${file.name}: ${error.message}`)
     }
-    await rescan()
-  } catch (error) {
-    $('status').innerHTML = `<p class="entry">${escape(error.message)}</p>`
-    say(error.message)
   }
+  await rescan()
 }
 
 async function rescan() {
@@ -683,12 +688,12 @@ $('reader').addEventListener('click', ({ target }) => {
   if (target.matches('[data-jump]')) jump(target.dataset.jump ? -1 : 1)
 })
 $('scan').addEventListener('click', () => rescan().catch((error) => { $('status').innerHTML = `<p class="entry">${escape(error.message)}</p>` }))
-$('files').addEventListener('change', () => upload([...$('files').files]))
+$('files').addEventListener('change', () => upload([...$('files').files]).catch(fail))
 for (const type of ['dragover', 'dragleave', 'drop']) {
   $('dropzone').addEventListener(type, (event) => {
     event.preventDefault()
     $('dropzone').classList.toggle('is-over', type === 'dragover')
-    if (type === 'drop') upload([...event.dataTransfer.files])
+    if (type === 'drop') upload([...event.dataTransfer.files]).catch(fail)
   })
 }
 rove($('options'), 'button')

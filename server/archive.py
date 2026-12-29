@@ -5,6 +5,7 @@ import sqlite3
 import threading
 import zlib
 from contextlib import closing
+from itertools import chain
 from pathlib import Path
 
 from etl import importers
@@ -12,6 +13,7 @@ from etl import importers
 DATA = Path(os.environ.get("DATA", "data"))
 INDEX = Path(os.environ.get("INDEX", "data/index.db"))
 READABLE = ("text", "file", "title")
+PREVIEW = "CASE WHEN kind IN ('file', 'image') OR kind = 'text' AND active THEN text ELSE substr(trim(text, char(9, 10, 13, 32)), 1, 200) END"
 SUFFIXES = (".zip", ".json", ".jsonl", ".jsonl.zst")
 
 SCHEMA = """
@@ -31,8 +33,9 @@ CREATE TRIGGER IF NOT EXISTS message_removed AFTER DELETE ON message BEGIN
   INSERT INTO search (search, rowid, text) VALUES ('delete', old.id, old.text); END;
 """
 
-status = {"running": False, "file": None, "done": 0, "total": 0, "added": 0}
+status = {"running": False, "file": None, "done": 0, "total": 0, "added": 0, "error": None}
 lock = threading.Lock()
+wanted = threading.Event()
 
 
 def connect():
@@ -65,10 +68,10 @@ def store(db, c, source):
         "INSERT INTO conversation VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (c["key"], c["provider"], c["id"], title, c["created"], c["updated"], c["model"], clean(c["project"]), c["subagent"], count, turns, json.dumps(c["usage"]), source),
     ).lastrowid
-    rows = [(id, 0, None, None, "title", "title", title, c["created"], None, 1)]
-    for m in c["messages"]:
-        for kind, text in m["parts"]:
-            rows.append((id, len(rows), clean(m["id"]), clean(m["parent"]), m["role"] or "system", kind, clean(text), m["created"], m["model"], m["active"]))
+    parts = ((m, kind, text) for m in c["messages"] for kind, text in m["parts"])
+    rows = chain([(id, 0, None, None, "title", "title", title, c["created"], None, 1)], (
+        (id, n, clean(m["id"]), clean(m["parent"]), m["role"] or "system", kind, clean(text), m["created"], m["model"], m["active"])
+        for n, (m, kind, text) in enumerate(parts, 1)))
     db.executemany("INSERT INTO message (conversation_id, position, source_id, parent_id, role, kind, text, created, model, active) VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
     return True
 
@@ -78,32 +81,59 @@ def files():
     return sorted(found, key=lambda p: p.stat().st_mtime)
 
 
+def read(db, path, stamp):
+    skipped, found, added, name = [], 0, 0, clean(str(path))
+    try:
+        for c in importers.read(path, skipped):
+            found += 1
+            added += store(db, c, clean(str(path.relative_to(DATA))))
+    except Exception as error:
+        db.rollback()
+        added = 0
+        skipped.append(f"{name}: {type(error).__name__} {error}")
+        # without a stamp the next scan tries this file again
+        if isinstance(error, (*importers.TEMPORARY, sqlite3.Error)):
+            stamp = None
+    if len(skipped) > 50:
+        skipped[50:] = [f"{name}: and {len(skipped) - 50} more"]
+    db.execute("INSERT OR REPLACE INTO source VALUES (?,?,?,?)", (name, stamp, found, clean("\n".join(skipped))))
+    db.commit()
+    return added
+
+
 def scan():
     with lock, closing(connect()) as db:
-        known = dict(db.execute("SELECT path, stamp FROM source").fetchall())
-        todo = []
-        for path in files():
-            info = path.stat()
-            stamp = f"{info.st_size}-{info.st_mtime_ns}"
-            if known.get(str(path)) != stamp:
-                todo.append((path, stamp))
-        status.update(running=True, done=0, total=len(todo), added=0)
+        status.update(running=True, file=None, done=0, total=0, added=0, error=None)
         try:
+            known, todo, present = dict(db.execute("SELECT path, stamp FROM source").fetchall()), [], set()
+            for path in files():
+                info = path.stat()
+                stamp = f"{info.st_size}-{info.st_mtime_ns}"
+                present.add(clean(str(path)))
+                if known.get(clean(str(path))) != stamp:
+                    todo.append((path, stamp))
+            db.executemany("DELETE FROM source WHERE path = ?", [(path,) for path in known.keys() - present])
+            db.commit()
+            status["total"] = len(todo)
             for path, stamp in todo:
-                status["file"] = str(path.relative_to(DATA))
-                skipped, found = [], 0
-                try:
-                    for c in importers.read(path, skipped):
-                        found += 1
-                        status["added"] += store(db, c, status["file"])
-                except Exception as error:
-                    db.rollback()
-                    skipped.append(f"{path}: {type(error).__name__} {error}")
-                db.execute("INSERT OR REPLACE INTO source VALUES (?,?,?,?)", (str(path), stamp, found, "\n".join(skipped[:50])))
-                db.commit()
+                status["file"] = clean(str(path.relative_to(DATA)))
+                status["added"] += read(db, path, stamp)
                 status["done"] += 1
+        except Exception as error:
+            status["error"] = f"Scan stopped: {type(error).__name__} {error}"
         finally:
             status.update(running=False, file=None)
+
+
+def work():
+    while True:
+        wanted.wait()
+        status["running"] = True
+        wanted.clear()
+        try:
+            scan()
+        except Exception as error:
+            status.update(running=False, error=f"Scan stopped: {type(error).__name__} {error}")
 
 
 def match(query):
@@ -155,7 +185,7 @@ def hits(db, p, by):
                 {MONTH} AS month
                 FROM search JOIN message m ON m.id = search.rowid JOIN conversation c ON c.id = m.conversation_id
                 WHERE search MATCH ? {kinds} AND {' AND '.join(where)}""", [query, *args])
-    elif p.get("q", "").strip():
+    elif p.get("q", "").strip() and not unwanted:
         db.execute("CREATE TEMP TABLE hit (conversation, message, rank, facet, month)")
     else:
         db.execute(
@@ -180,13 +210,13 @@ def search(db, p):
             FROM (SELECT conversation, message, min(rank) AS best, count(*) AS hits FROM hit GROUP BY conversation) h
             JOIN conversation c ON c.id = h.conversation ORDER BY {order}, c.id LIMIT ? OFFSET ?""",
         [int(p.get("limit") or 50), int(p.get("offset") or 0)]).fetchall()
-    results = []
-    for row in rows:
-        result = dict(row)
-        if query:
-            found = db.execute("SELECT snippet(search, 0, char(2), char(3), '…', 16) FROM search WHERE search MATCH ? AND rowid = ?", (query, row["message"])).fetchone()
-            result["snippet"] = found and found[0]
-        results.append(result)
+    results = [dict(row) for row in rows]
+    if query:
+        ids = [row["message"] for row in rows]
+        # the plus keeps SQLite from starting the search over for every row
+        snippets = dict(db.execute(f"SELECT rowid, snippet(search, 0, char(2), char(3), '…', 16) FROM search WHERE search MATCH ? AND +rowid IN ({', '.join('?' * len(ids))})", [query, *ids]).fetchall())
+        for result in results:
+            result["snippet"] = snippets.get(result["message"])
     return {"total": dict(total), "months": months, "facets": facets, "everything": everything, "results": results}
 
 
@@ -194,7 +224,7 @@ def conversation(db, id, query="", everything=False):
     row = db.execute("SELECT * FROM conversation WHERE id = ?", (id,)).fetchone()
     if not row:
         return None
-    messages = db.execute("SELECT id, role, kind, text, created, model, active, source_id, parent_id FROM message WHERE conversation_id = ? AND kind != 'title' ORDER BY position", (id,))
+    messages = db.execute(f"SELECT id, role, kind, {PREVIEW} AS text, created, model, active FROM message WHERE conversation_id = ? AND kind != 'title' ORDER BY position", (id,))
     result = dict(row) | {"messages": [dict(m) for m in messages], "usage": json.loads(row["usage"])}
     wanted, _ = match(query)
     if wanted:
@@ -202,6 +232,11 @@ def conversation(db, id, query="", everything=False):
         found = db.execute(f"SELECT id FROM message WHERE conversation_id = ? AND kind != 'title' {kinds} AND id IN (SELECT rowid FROM search WHERE search MATCH ?) ORDER BY position", (id, wanted))
         result["hits"] = [r[0] for r in found]
     return result
+
+
+def text(db, id):
+    row = db.execute("SELECT text FROM message WHERE id = ?", (id,)).fetchone()
+    return row and dict(row)
 
 
 def image(db, id):
@@ -221,19 +256,26 @@ def meta(db):
     problems = [line for s in sources for line in s["problems"].splitlines()]
     empty = [s["path"] for s in sources if not s["conversations"] and not s["problems"]]
     months = db.execute("SELECT DISTINCT strftime('%Y-%m', updated, 'unixepoch', 'localtime') FROM conversation WHERE updated IS NOT NULL ORDER BY 1 DESC")
-    return {"months": [r[0] for r in months], "models": [dict(r) for r in models], "status": status, "problems": problems, "empty": empty}
+    return {"months": [r[0] for r in months], "models": [dict(r) for r in models], "status": status | {"running": status["running"] or wanted.is_set()}, "problems": problems, "empty": empty}
 
 
 def setup():
     for folder in (DATA, INDEX.parent):
         folder.mkdir(parents=True, exist_ok=True)
+    for partial in (DATA / "exports" / "uploads").rglob("*.part"):
+        partial.unlink()
     version = zlib.crc32(Path(importers.__file__).read_bytes() + SCHEMA.encode()) & 0x7FFFFFFF
-    db = connect()
-    if db.execute("PRAGMA user_version").fetchone()[0] != version:
-        db.close()
+    try:
+        with closing(connect()) as db:
+            usable = db.execute("PRAGMA user_version").fetchone()[0] == version
+    except sqlite3.DatabaseError as error:
+        # a damaged file raises the bare class, a busy or full disk one of its subclasses
+        if type(error) is not sqlite3.DatabaseError:
+            raise
+        usable = False
+    if not usable:
         for suffix in ("", "-wal", "-shm"):
             Path(f"{INDEX}{suffix}").unlink(missing_ok=True)
-        db = connect()
-    db.executescript(SCHEMA)
-    db.execute(f"PRAGMA user_version = {version}")
-    db.close()
+    with closing(connect()) as db:
+        db.executescript(SCHEMA)
+        db.execute(f"PRAGMA user_version = {version}")

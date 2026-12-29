@@ -3,13 +3,19 @@ import http.client
 import io
 import json
 import os
+import shutil
+import signal
+import sqlite3
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 from compression import zstd
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(tempfile.mkdtemp())
 os.environ |= {"DATA": str(ROOT / "data"), "INDEX": str(ROOT / "index.db")}
@@ -255,6 +261,86 @@ class Archive(unittest.TestCase):
         self.assertEqual(self.found("zebra"), 1)
 
 
+    def test_temporary_failure_is_tried_again(self):
+        for error in (PermissionError("no"), sqlite3.OperationalError("database or disk is full")):
+            with mock.patch.object(archive, "store", side_effect=error):
+                self.drop("1.zip", claude_chat())
+            self.assertEqual((self.found("zebra"), len(archive.meta(self.db)["problems"])), (0, 1)); self.fresh()
+            archive.scan()
+            self.assertEqual((self.found("zebra"), archive.meta(self.db)["problems"]), (1, [])); self.fresh()
+            self.db.executescript("DELETE FROM message; DELETE FROM conversation; DELETE FROM source")
+
+    def test_broken_file_is_not_tried_again(self):
+        archive.DATA.mkdir(exist_ok=True)
+        (archive.DATA / "broken.json").write_text("[{")
+        archive.scan()
+        archive.scan()
+        self.assertEqual((archive.status["total"], len(archive.meta(self.db)["problems"])), (0, 1))
+        (archive.DATA / "broken.json").unlink()
+        archive.scan()
+        self.assertEqual(archive.meta(self.db)["problems"], [])
+
+    def test_unknown_format_is_reported(self):
+        self.drop("1.zip", *[{"junk": n} for n in range(300)], claude_chat())
+        self.assertIn("300 conversations in an unknown format", archive.meta(self.db)["problems"][0])
+
+    def test_long_problem_lists_say_how_many_are_missing(self):
+        self.drop("1.zip", *[{"mapping": {}, "n": n} for n in range(60)])
+        problems = archive.meta(self.db)["problems"]
+        self.assertEqual(len(problems), 51)
+        self.assertIn("and 10 more", problems[-1])
+
+    def test_scan_that_stops_says_so(self):
+        with mock.patch.object(archive, "files", side_effect=OSError("gone")):
+            archive.scan()
+        self.assertIn("gone", archive.status["error"])
+        self.assertFalse(archive.status["running"])
+
+    def test_strange_file_name_does_not_stop_the_scan(self):
+        strange = archive.DATA / "\udcff.json"
+        self.drop("1.zip", claude_chat())
+        good = archive.DATA / "1.zip"
+        self.db.execute("DELETE FROM source"); self.db.commit()
+        with mock.patch.object(archive, "files", return_value=[strange, good]), mock.patch.object(Path, "stat", return_value=good.stat()):
+            archive.scan()
+        self.assertEqual((archive.status["done"], archive.status["error"]), (2, None))
+
+    def test_damaged_index_is_rebuilt(self):
+        self.db.close()
+        archive.INDEX.write_bytes(b"garbage" * 1000)
+        archive.setup()
+        self.db = archive.connect()
+        self.addCleanup(self.db.close)
+        self.drop("1.zip", claude_chat())
+        self.assertEqual(self.found("zebra"), 1)
+
+    def test_only_minus_lists_the_rest(self):
+        self.drop("1.zip", claude_chat(), {**claude_chat(text="hello walrus"), "uuid": "c2"})
+        self.assertEqual(self.found("-walrus"), 1)
+
+    def test_every_result_has_its_snippet(self):
+        self.drop("1.zip", *[{**claude_chat(text=f"zebra number {n}"), "uuid": f"c{n}"} for n in range(5)])
+        found = archive.search(self.db, {"q": "zeb"})["results"]
+        self.assertEqual({r["snippet"] for r in found}, {f"\2zebra\3 number {n}" for n in range(5)})
+
+    def test_session_is_recognised_late(self):
+        rows = [{"type": "note", "n": n} for n in range(80)] + [{"type": "user", "sessionId": "s", "uuid": "u", "message": {"content": "hello zebra"}}]
+        archive.DATA.mkdir(exist_ok=True)
+        (archive.DATA / "late.jsonl").write_text("\n".join(map(json.dumps, rows)))
+        archive.scan()
+        self.assertEqual(self.found("zebra"), 1)
+
+    def test_tool_output_is_sent_on_request(self):
+        output = "first line\n" + "x" * 5000
+        rows = [{"type": "assistant", "sessionId": "s", "uuid": "u", "message": {"content": [{"type": "text", "text": "y" * 5000}, {"type": "tool_result", "content": output}]}}]
+        archive.DATA.mkdir(exist_ok=True)
+        (archive.DATA / "s.jsonl").write_text("\n".join(map(json.dumps, rows)))
+        archive.scan()
+        spoken, tool = archive.conversation(self.db, self.db.execute("SELECT id FROM conversation").fetchone()[0])["messages"]
+        self.assertEqual((len(spoken["text"]), len(tool["text"])), (5000, 200))
+        self.assertEqual(archive.text(self.db, tool["id"])["text"], f"result\n{output}")
+
+
 class Ingress(unittest.TestCase):
     def setUp(self):
         self.server = app.ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
@@ -281,6 +367,98 @@ class Ingress(unittest.TestCase):
         self.assertEqual(self.ask("POST", "/api/import?name=chunked.json", body=iter(parts), headers={"X-Fiche": "1"}, encode_chunked=True).status, 200)
         saved = next((archive.DATA / "exports" / "uploads").rglob("chunked.json"))
         self.assertEqual(saved.read_bytes(), b"".join(parts))
+
+    def test_scan_after_upload_reports_what_was_added(self):
+        threading.Thread(target=archive.work, daemon=True).start()
+        body = json.dumps([{**claude_chat(), "uuid": f"up{n}"} for n in range(7)])
+        self.ask("POST", "/api/import?name=chats.json", body=body, headers={"X-Fiche": "1"})
+        self.ask("POST", "/api/scan", headers={"X-Fiche": "1"})
+        self.assertTrue(self.status()["running"])
+        for _ in range(100):
+            if not self.status()["running"]:
+                break
+            time.sleep(0.05)
+        self.assertEqual((self.status()["running"], self.status()["added"]), (False, 7))
+
+    def status(self):
+        return json.loads(self.ask("GET", "/api/meta").read())["status"]
+
+    def test_full_disk_is_reported(self):
+        with mock.patch.object(Path, "rename", side_effect=OSError(28, "No space left on device")):
+            answer = self.ask("POST", "/api/import?name=full.json", body=b"x" * 3_000_000, headers={"X-Fiche": "1"})
+        self.assertEqual((answer.status, json.loads(answer.read())["error"]), (507, "could not save full.json: No space left on device"))
+        self.assertEqual(list(archive.DATA.rglob("full.json*")), [])
+
+
+class Scripts(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        for folder in ("etl", "homeassistant"):
+            shutil.copytree(Path(__file__).parents[1] / folder, self.root / "fiche" / folder)
+        self.data = self.root / "fiche" / "data"
+        self.sessions = self.root / ".claude" / "projects"
+        for folder in (self.data, self.sessions, self.root / "bin"):
+            folder.mkdir(parents=True)
+        self.install("one")
+        for name, script in {"ssh": 'host="$1"; shift; eval "$(echo "$*" | sed "s#/app_configs#$HOME/$host#g")"', "ha": 'echo "$@" >> "$HOME/ha.log"', "curl": "exit 1"}.items():
+            (self.root / "bin" / name).write_text(f"#!/bin/sh\n{script}\n")
+            (self.root / "bin" / name).chmod(0o755)
+
+    def install(self, host):
+        (self.root / host / "x_fiche").mkdir(parents=True)
+
+    def run_script(self, *command):
+        return subprocess.run(["sh", *command], cwd=self.root / "fiche", capture_output=True, text=True, env={**os.environ, "HOME": str(self.root), "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}"})
+
+    def send(self, host="one"):
+        return self.run_script("homeassistant/sync.sh", host)
+
+    def arrived(self, host="one"):
+        return sorted(p.name for p in (self.root / host / "x_fiche").rglob("*") if p.is_file())
+
+    def test_shorter_session_keeps_the_longer_copy_readable(self):
+        session = self.sessions / "s.jsonl"
+        session.write_text("long " * 20)
+        self.run_script("etl/sync.sh")
+        session.write_text("short")
+        os.utime(session, (time.time() + 5,) * 2)
+        self.run_script("etl/sync.sh")
+        copies = sorted((self.data / "agents" / "claude-code").glob("*.jsonl"), key=lambda p: p.stat().st_size)
+        self.assertEqual([p.read_text() for p in copies], ["short", "long " * 20])
+
+    def test_every_home_assistant_gets_everything(self):
+        (self.data / "a.zip").write_text("a")
+        self.assertEqual(self.send().returncode, 0)
+        self.assertEqual(self.arrived(), ["a.zip"])
+        self.assertIn("sending 0 files", self.send().stdout)
+        self.install("two")
+        self.send("two")
+        self.assertEqual(self.arrived("two"), ["a.zip"])
+        shutil.rmtree(self.root / "one")
+        self.install("one")
+        self.send()
+        self.assertEqual(self.arrived(), ["a.zip"])
+
+    def test_failed_packing_is_tried_again(self):
+        (self.data / "a.zip").write_text("a")
+        (self.data / "b.zip").write_text("b")
+        (self.data / "b.zip").chmod(0)
+        self.assertEqual(self.send().returncode, 1)
+        (self.data / "b.zip").chmod(0o644)
+        self.assertEqual(self.send().returncode, 0)
+        self.assertEqual(self.arrived(), ["a.zip", "b.zip"])
+
+
+class Process(unittest.TestCase):
+    def test_stops_when_asked(self):
+        with tempfile.TemporaryDirectory() as folder:
+            env = {**os.environ, "DATA": f"{folder}/data", "INDEX": f"{folder}/index.db", "PORT": "0"}
+            process = subprocess.Popen([sys.executable, "-m", "server.app"], cwd=Path(__file__).parents[1], env=env, stdout=subprocess.PIPE, text=True)
+            process.stdout.readline()
+            process.send_signal(signal.SIGTERM)
+            self.assertEqual(process.wait(5), 0)
+            process.stdout.close()
 
 
 if __name__ == "__main__":

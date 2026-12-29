@@ -67,7 +67,8 @@ it, because you deleted them at the provider, stay in the archive.
 
 This copies the sessions of Claude Code, Codex and pi from your home folder to
 `data/`. Run it regularly: Claude Code deletes sessions after 30 days by
-default. When a session gets shorter at the source, the longer copy is kept.
+default. When a session gets shorter at the source, the longer
+copy stays in the archive as a chat of its own.
 
 ### Searching
 

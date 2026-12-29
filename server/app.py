@@ -1,6 +1,8 @@
 import json
 import os
 import re
+import signal
+import sys
 import threading
 import time
 from contextlib import closing
@@ -75,6 +77,7 @@ class Handler(BaseHTTPRequestHandler):
     def route(self, path, params, db):
         picture = re.fullmatch(r"/api/image/(\d+)", path)
         single = re.fullmatch(r"/api/conversation/(\d+)", path)
+        message = re.fullmatch(r"/api/message/(\d+)", path)
         if path == "/api/meta":
             self.reply(archive.meta(db))
         elif path == "/api/search":
@@ -85,6 +88,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(found[1], found[0])
             else:
                 self.reply({"error": "image not found"}, code=404)
+        elif message:
+            found = archive.text(db, int(message[1]))
+            self.reply(found or {"error": "This message is not in the index."}, code=200 if found else 404)
         elif single:
             c = archive.conversation(db, int(single[1]), params.get("q", ""), bool(params.get("all")))
             if not c:
@@ -110,26 +116,33 @@ class Handler(BaseHTTPRequestHandler):
             if not name.lower().endswith(archive.SUFFIXES):
                 return self.reply({"error": "expected a .zip, .json, .jsonl or .jsonl.zst file"}, code=400)
             folder = archive.DATA / "exports" / "uploads" / str(time.time_ns())
-            folder.mkdir(parents=True, exist_ok=True)
-            target = folder / name
-            partial = target.with_name(target.name + ".part")
+            partial, chunks = folder / f"{name}.part", self.body()
             try:
+                folder.mkdir(parents=True, exist_ok=True)
                 with partial.open("wb") as file:
-                    for chunk in self.body():
+                    for chunk in chunks:
                         file.write(chunk)
-            except (OSError, ValueError):
-                partial.unlink()
-                return
-            partial.rename(target)
-        elif url.path != "/api/scan":
+                partial.rename(folder / name)
+            except (OSError, ValueError) as error:
+                partial.unlink(missing_ok=True)
+                if isinstance(error, (ConnectionError, ValueError)):
+                    return
+                # the browser only reads the answer once everything is sent
+                for chunk in chunks:
+                    pass
+                return self.reply({"error": f"could not save {name}: {error.strerror}"}, code=507)
+        elif url.path == "/api/scan":
+            archive.wanted.set()
+        else:
             return self.reply({"error": "not found"}, code=404)
-        threading.Thread(target=archive.scan, daemon=True).start()
         self.reply({"ok": True})
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())
     archive.setup()
-    threading.Thread(target=archive.scan, daemon=True).start()
+    archive.wanted.set()
+    threading.Thread(target=archive.work, daemon=True).start()
     address = (os.environ.get("BIND", "127.0.0.1"), int(os.environ.get("PORT", 4747)))
     print(f"fiche on http://localhost:{address[1]}", flush=True)
     ThreadingHTTPServer(address, Handler).serve_forever()

@@ -7,6 +7,7 @@ import zipfile
 from compression import zstd
 from datetime import datetime, timezone
 from html.parser import HTMLParser
+from itertools import chain
 from pathlib import Path
 
 TAGS = r"agent-message|side-sessions-event|ci-monitor-event|preview-annotation-context|launch-selected-element|codex_internal_context|guardian_tool_descriptions|system-reminder|external_[\w-]+|in-app-browser-context|task-notification|local-command-[\w-]+|command-name|command-message|bash-std\w+|fork-boilerplate|environment_context|user_instructions|permissions[\w-]*|create-pr-command|artifact-content[\w-]*|turn_aborted|skill|INSTRUCTIONS"
@@ -18,6 +19,7 @@ CITATION = re.compile("\ue200(?:file)?cite\ue202[^\ue201]*\ue201|【[^】]*†[^
 TRANSCRIPT = re.compile(r"\.jsonl(\.zst)?$")
 PICTURES = ("image/png", "image/jpeg", "image/webp", "image/gif")
 MARKERS = re.compile("[\ue200-\ue204]")
+TEMPORARY = (OSError, MemoryError)
 
 
 class Unknown(Exception):
@@ -533,14 +535,18 @@ def lines(stream, path, skipped):
 
 def parse_transcript(stream, path, skipped):
     stem = TRANSCRIPT.sub("", path.rsplit("/", 1)[-1])
-    rows = list(lines(stream, path, skipped))
-    kinds = {r.get("type") for r in rows[:50]}
-    if "session_meta" in kinds:
-        yield codex(rows, stem)
-    elif "session" in kinds:
-        yield pi(rows, stem)
-    elif any("sessionId" in r for r in rows[:50]):
-        yield claude_code(rows, stem, path)
+    rows, head = lines(stream, path, skipped), []
+    for row in rows:
+        head.append(row)
+        if row.get("type") == "session_meta":
+            yield codex(chain(head, rows), stem)
+        elif row.get("type") == "session":
+            yield pi(chain(head, rows), stem)
+        elif "sessionId" in row:
+            yield claude_code(chain(head, rows), stem, path)
+        else:
+            continue
+        return
 
 
 def items_in(stream):
@@ -564,6 +570,7 @@ def parse(stream, path, skipped):
     if path.lower().endswith((".jsonl", ".jsonl.zst")):
         yield from parse_transcript(text, path, skipped)
         return
+    unknown = 0
     for item in items_in(text):
         try:
             if isinstance(item, dict) and "cloud" in item:
@@ -571,9 +578,13 @@ def parse(stream, path, skipped):
             else:
                 yield from_item(item)
         except Unknown:
-            pass
+            unknown += 1
+        except TEMPORARY:
+            raise
         except Exception as error:
             skipped.append(f"{path}: {type(error).__name__} {error}")
+    if unknown and path.rsplit("/", 1)[-1].startswith(("conversations", "prod-grok")):
+        skipped.append(f"{path}: {unknown} conversations in an unknown format")
 
 
 def open_all(source, path, skipped, depth=0):
@@ -584,6 +595,8 @@ def open_all(source, path, skipped, depth=0):
                     try:
                         with archive.open(name) as entry:
                             yield from open_all(entry, f"{path}/{name}", skipped, depth + 1)
+                    except TEMPORARY:
+                        raise
                     except Exception as error:
                         skipped.append(f"{path}/{name}: {type(error).__name__} {error}")
     elif path.lower().endswith(".zst"):
@@ -598,5 +611,7 @@ def read(path, skipped):
         for stream, name in open_all(source, str(path), skipped):
             try:
                 yield from parse(stream, name, skipped)
+            except TEMPORARY:
+                raise
             except Exception as error:
                 skipped.append(f"{name}: {type(error).__name__} {error}")
