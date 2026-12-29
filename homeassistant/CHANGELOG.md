@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- New logo, also in the browser tab.
+
 ## 0.1.1
 
 - One bar on top: search, result count and import. The search field takes all
