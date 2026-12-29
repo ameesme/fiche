@@ -1,0 +1,69 @@
+@scope (.results) {
+  :scope {
+    --day: 44px;
+    container: results / inline-size;
+    padding: 0;
+    overflow-y: auto;
+    scroll-padding-top: calc(var(--heading) + var(--day));
+    border-right: var(--rule);
+    list-style: none;
+
+    @media (width < 860px) { --day: 34px; container-type: normal; overflow: visible; border: 0; }
+  }
+
+  .heading {
+    height: var(--heading);
+    padding-bottom: 8px;
+    align-items: flex-end;
+
+    @media (width < 860px) { top: var(--bar); }
+
+    &.day {
+      top: var(--heading);
+      z-index: 1;
+      height: var(--day);
+      padding-bottom: 5px;
+      font-size: 15px;
+
+      @media (width < 860px) { top: calc(var(--bar) + var(--heading)); padding-bottom: 0; align-items: center; }
+    }
+  }
+
+  .link {
+    position: relative;
+    display: block;
+    padding: 8px var(--gutter);
+    border-bottom: var(--rule);
+    text-decoration: none;
+
+    &:not([aria-current]):hover { box-shadow: var(--mark-side); }
+    &[aria-current] { --bg: #000; --fg: #fff; background: var(--bg); color: var(--fg); }
+
+    @media (width < 860px) { scroll-margin: calc(var(--bar) + var(--heading) + var(--day)) 0 var(--dock-height); }
+  }
+
+  .is-keyboard :scope .link:focus-visible { outline: none; box-shadow: var(--mark-side); }
+
+  .line { display: flex; align-items: center; gap: 8px; height: 20px; }
+  .title { flex: 1; min-width: 0; font-size: 15px; font-weight: 400; }
+  .facts { flex: none; font-size: 12px; }
+  .snippet, .none { margin-top: 4px; font-size: 13px; line-height: 18px; }
+  .none { padding: var(--gutter); }
+
+  .size {
+    flex: none;
+    display: none;
+    order: -1;
+    width: 72px;
+    margin-right: 4px;
+
+    @container results (width >= 520px) { display: block; }
+  }
+
+  .source {
+    flex: none;
+    display: flex;
+
+    .logo { width: 18px; height: 18px; }
+  }
+}

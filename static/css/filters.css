@@ -1,0 +1,160 @@
+@scope (.sidebar) {
+  :scope {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-right: var(--rule);
+
+    @media (width < 860px) {
+      position: fixed;
+      inset: var(--sidebar-top, 0) 0 var(--dock-height);
+      z-index: 8;
+      border: 0;
+      background: var(--bg);
+    }
+  }
+
+  .tool-calls {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding-inline: var(--gutter);
+    border-top: var(--rule);
+    font-size: 13px;
+    cursor: pointer;
+  }
+}
+
+@scope (.tabs) {
+  :scope { flex: none; display: flex; height: var(--heading); border-bottom: var(--rule); }
+
+  .tab {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    font-size: 13px;
+
+    &:not([aria-pressed=true]) { background: none; color: inherit; }
+    &:not([aria-pressed=true]):hover { box-shadow: var(--mark-bottom); }
+  }
+
+  .is-keyboard :scope .tab:focus-visible { outline: none; box-shadow: var(--mark-bottom); }
+
+  @media (width < 860px) {
+    :scope { height: var(--bar); border: 0; background: var(--fg); color: var(--bg); }
+
+    .tab {
+      &:not([aria-pressed=true]):hover { box-shadow: none; }
+      &[aria-pressed=true] { background: none; color: inherit; box-shadow: var(--mark-bottom); }
+    }
+
+    .is-keyboard :scope .tab:focus-visible {
+      box-shadow: var(--mark-top);
+
+      &[aria-pressed=true] { box-shadow: var(--mark-top), var(--mark-bottom); }
+    }
+  }
+}
+
+@scope (.options) {
+  :scope { flex: 1; min-height: 0; padding-block: 8px; overflow-y: auto; }
+  .year { padding: 8px var(--gutter) 4px; }
+  .logo { margin-right: 8px; vertical-align: -3px; }
+  .meter { height: 10px; }
+
+  .option, .month {
+    align-items: center;
+    width: 100%;
+    font-size: 13px;
+
+    &:not(:has([aria-current])):hover { box-shadow: var(--mark-side); }
+  }
+
+  button {
+    border: 0;
+    background: none;
+    color: inherit;
+    text-align: left;
+  }
+
+  .is-keyboard :scope button:focus-visible { outline: none; box-shadow: var(--mark-side); }
+
+  .option {
+    display: grid;
+    grid-template-columns: 14px 32px minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 4px var(--gutter);
+  }
+
+  .maker {
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    margin-top: 8px;
+    font-weight: 600;
+
+    &:first-child { margin-top: 0; }
+  }
+
+  .month {
+    display: flex;
+
+    &:has([aria-current]) { background: var(--fg); color: var(--bg); }
+  }
+
+  .only { padding: 6px 4px 6px var(--gutter); }
+
+  .jump {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 26px 1fr;
+    align-items: center;
+    gap: 8px;
+    padding: 4px var(--gutter) 4px 4px;
+  }
+
+  @media (width < 860px) {
+    :scope, .option, .month { font-size: 15px; }
+    .option { padding-block: 10px; }
+    .only { padding: 13px 8px 13px var(--gutter); }
+    .jump { grid-template-columns: 32px 1fr; padding-block: 9px; }
+  }
+
+  .child { padding-left: 34px; }
+}
+
+@scope (.chips) {
+  :scope {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    max-height: 148px;
+    padding: 8px var(--gutter);
+    overflow-y: auto;
+    border-top: var(--rule);
+
+    &:empty { display: none; }
+
+    @media (width < 860px) { flex: 1; min-width: 0; padding-block: 9px; border: 0; }
+  }
+
+  .tag, .clear { height: 26px; font-size: 13px; }
+  .clear { padding: 0 6px; border: 0; }
+
+  .tag {
+    display: flex;
+    align-items: center;
+    max-width: 100%;
+    padding-inline: 9px;
+    border-color: var(--fg);
+    line-height: 16px;
+    white-space: nowrap;
+
+    &:not(:hover) { background: var(--fg); color: var(--bg); }
+    &:hover { background: var(--bg); color: var(--fg); }
+  }
+
+  .cross { margin-left: 8px; }
+}

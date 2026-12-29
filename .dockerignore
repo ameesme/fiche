@@ -1,0 +1,8 @@
+data
+.git
+tests
+__pycache__
+dist
+homeassistant
+docs
+assets

@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+cd "$(dirname "$0")/.."
+mkdir -p dist/fiche
+cp -R Dockerfile importers.py archive.py server.py static homeassistant/config.yaml homeassistant/README.md dist/fiche/
+echo "dist/fiche is ready to copy to /local_apps/fiche"

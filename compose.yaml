@@ -1,0 +1,12 @@
+services:
+  fiche:
+    build: .
+    ports: ["127.0.0.1:4747:4747"]
+    environment:
+      TZ: Europe/Amsterdam
+    volumes:
+      - ./data:/data
+      - index:/index
+    restart: unless-stopped
+volumes:
+  index:

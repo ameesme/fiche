@@ -1,0 +1,85 @@
+@scope (.months) {
+  :scope {
+    display: none;
+
+    @media (width < 860px) {
+      position: sticky;
+      top: 0;
+      z-index: 3;
+      display: flex;
+      height: var(--bar);
+      overflow: auto hidden;
+      overscroll-behavior: contain;
+      scroll-padding-left: 56px;
+      touch-action: pan-x;
+      border-block: var(--rule);
+      background: var(--bg);
+      font-size: 13px;
+    }
+  }
+
+  .group { flex: none; display: flex; }
+
+  .year {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    padding-inline: var(--gutter);
+    background: var(--bg);
+  }
+
+  .jump {
+    flex: none;
+    padding-block: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+
+    &[aria-current] { box-shadow: var(--mark-bottom); }
+  }
+
+  .is-keyboard :scope .jump:focus-visible {
+    outline: none;
+    box-shadow: var(--mark-top);
+
+    &[aria-current] { box-shadow: var(--mark-top), var(--mark-bottom); }
+  }
+}
+
+@scope (.dock) {
+  :scope {
+    display: none;
+
+    @media (width < 860px) {
+      position: fixed;
+      inset: auto 0 0;
+      z-index: 9;
+      display: flex;
+      align-items: center;
+      min-height: var(--bar);
+      padding-right: var(--gutter);
+      border-top: var(--rule);
+      background: var(--bg);
+      font-size: 13px;
+    }
+  }
+
+  .toggle {
+    flex: none;
+    align-self: stretch;
+    display: grid;
+    place-items: center;
+    width: 45px;
+    border: 0;
+    border-right: var(--rule);
+
+    &[aria-expanded=false] { background: none; color: inherit; }
+    &[aria-expanded=true] { background: var(--fg); color: var(--bg); }
+    &[aria-expanded=true] .open, &[aria-expanded=false] .close { display: none; }
+  }
+
+  .is-keyboard :scope .toggle:focus-visible { outline: none; box-shadow: var(--mark-bottom); }
+  .count { flex: none; margin-left: auto; }
+}

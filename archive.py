@@ -1,0 +1,239 @@
+import json
+import os
+import re
+import sqlite3
+import threading
+import zlib
+from contextlib import closing
+from pathlib import Path
+
+import importers
+
+DATA = Path(os.environ.get("DATA", "data"))
+INDEX = Path(os.environ.get("INDEX", "data/index.db"))
+READABLE = ("text", "file", "title")
+SUFFIXES = (".zip", ".json", ".jsonl", ".jsonl.zst")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS source (path TEXT PRIMARY KEY, stamp TEXT, conversations INTEGER, problems TEXT);
+CREATE TABLE IF NOT EXISTS conversation (
+  id INTEGER PRIMARY KEY, provider TEXT NOT NULL, source_id TEXT NOT NULL, title TEXT, created REAL, updated REAL,
+  model TEXT, project TEXT, subagent INTEGER NOT NULL, messages INTEGER NOT NULL, turns INTEGER NOT NULL, usage TEXT, source TEXT, UNIQUE (provider, source_id));
+CREATE TABLE IF NOT EXISTS message (
+  id INTEGER PRIMARY KEY, conversation_id INTEGER NOT NULL REFERENCES conversation, position INTEGER NOT NULL,
+  source_id TEXT, parent_id TEXT, role TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, created REAL, model TEXT, active INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS message_conversation ON message (conversation_id, position);
+CREATE INDEX IF NOT EXISTS conversation_updated ON conversation (updated);
+CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5 (text, content='message', content_rowid='id', tokenize="unicode61 remove_diacritics 2");
+CREATE TRIGGER IF NOT EXISTS message_added AFTER INSERT ON message BEGIN
+  INSERT INTO search (rowid, text) VALUES (new.id, new.text); END;
+CREATE TRIGGER IF NOT EXISTS message_removed AFTER DELETE ON message BEGIN
+  INSERT INTO search (search, rowid, text) VALUES ('delete', old.id, old.text); END;
+"""
+
+status = {"running": False, "file": None, "done": 0, "total": 0, "added": 0}
+lock = threading.Lock()
+
+
+def connect():
+    db = sqlite3.connect(INDEX, timeout=60)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA journal_mode = WAL")
+    db.execute("PRAGMA synchronous = NORMAL")
+    return db
+
+
+def clean(text):
+    if text is None:
+        return None
+    return str(text).encode("utf-16", "surrogatepass").decode("utf-16", "replace").replace("\0", "")
+
+
+def store(db, c, source):
+    count = sum(len(m["parts"]) for m in c["messages"])
+    if not count:
+        return False
+    old = db.execute("SELECT id, updated, messages FROM conversation WHERE provider = ? AND source_id = ?", (c["provider"], c["id"])).fetchone()
+    if old:
+        if (c["updated"] or 0, count) < (old["updated"] or 0, old["messages"]):
+            return False
+        db.execute("DELETE FROM message WHERE conversation_id = ?", (old["id"],))
+        db.execute("DELETE FROM conversation WHERE id = ?", (old["id"],))
+    turns = sum(m["role"] == "user" and m["active"] and any(kind in ("text", "file", "image") for kind, _ in m["parts"]) for m in c["messages"])
+    title = clean(c["title"])
+    id = db.execute(
+        "INSERT INTO conversation VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (c["key"], c["provider"], c["id"], title, c["created"], c["updated"], c["model"], clean(c["project"]), c["subagent"], count, turns, json.dumps(c["usage"]), source),
+    ).lastrowid
+    rows = [(id, 0, None, None, "title", "title", title, c["created"], None, 1)]
+    for m in c["messages"]:
+        for kind, text in m["parts"]:
+            rows.append((id, len(rows), clean(m["id"]), clean(m["parent"]), m["role"] or "system", kind, clean(text), m["created"], m["model"], m["active"]))
+    db.executemany("INSERT INTO message (conversation_id, position, source_id, parent_id, role, kind, text, created, model, active) VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
+    return True
+
+
+def files():
+    found = (p for p in DATA.rglob("*") if p.name.lower().endswith(SUFFIXES) and "tool-results" not in p.parts and p.is_file())
+    return sorted(found, key=lambda p: p.stat().st_mtime)
+
+
+def scan():
+    with lock, closing(connect()) as db:
+        known = dict(db.execute("SELECT path, stamp FROM source").fetchall())
+        todo = []
+        for path in files():
+            info = path.stat()
+            stamp = f"{info.st_size}-{info.st_mtime_ns}"
+            if known.get(str(path)) != stamp:
+                todo.append((path, stamp))
+        status.update(running=True, done=0, total=len(todo), added=0)
+        try:
+            for path, stamp in todo:
+                status["file"] = str(path.relative_to(DATA))
+                skipped, found = [], 0
+                try:
+                    for c in importers.read(path, skipped):
+                        found += 1
+                        status["added"] += store(db, c, status["file"])
+                except Exception as error:
+                    db.rollback()
+                    skipped.append(f"{path}: {type(error).__name__} {error}")
+                db.execute("INSERT OR REPLACE INTO source VALUES (?,?,?,?)", (str(path), stamp, found, "\n".join(skipped[:50])))
+                db.commit()
+                status["done"] += 1
+        finally:
+            status.update(running=False, file=None)
+
+
+def match(query):
+    terms = re.findall(r'(-?)(?:"([^"]+)"|(\S+))', query)
+    wanted, unwanted = [], []
+    for minus, phrase, word in terms:
+        text = (phrase or word).replace('"', "")
+        if not re.search(r"\w", text):
+            continue
+        (unwanted if minus else wanted).append(f'"{text}"' + ("" if phrase else "*"))
+    return " AND ".join(wanted), " OR ".join(unwanted)
+
+
+MAKERS = {"claude": "Anthropic", "gpt": "OpenAI", "codex": "OpenAI", "gemini": "Google", "gemma": "Google", "qwen": "Alibaba", "kimi": "Moonshot AI", "deepseek": "DeepSeek",
+          "grok": "xAI", "mistral": "Mistral", "llama": "Meta", "glm": "Zhipu", "minimax": "MiniMax"}
+MAKER = "CASE " + " ".join(f"WHEN {column} LIKE '%{word}%' THEN '{maker}'" for column in ("c.model", "c.provider") for word, maker in MAKERS.items()) + " ELSE 'Other' END"
+MODEL = f"coalesce(c.model, {MAKER} || '/unknown')"
+MONTH = "strftime('%Y-%m', c.updated, 'unixepoch', 'localtime')"
+FACETS = {
+    "month": MONTH,
+    "project": "c.project",
+    "model": MODEL,
+    "provider": "c.provider",
+    "size": "CASE WHEN c.turns = 0 THEN NULL WHEN c.turns = 1 THEN '1 message' WHEN c.turns <= 5 THEN '2 to 5 messages' WHEN c.turns <= 20 THEN '6 to 20 messages' ELSE 'Over 20 messages' END",
+}
+
+
+def filters(p, by):
+    where, args = ["1"], []
+    if not p.get("all"):
+        where.append("c.subagent = 0")
+    for key, value in FACETS.items():
+        if p.get(key) and key != by:
+            where.append(f"{value} IN ({', '.join('?' * len(p[key]))})")
+            args += p[key]
+    return where, args
+
+
+def hits(db, p, by):
+    where, args = filters(p, by)
+    query, unwanted = match(p.get("q", ""))
+    if unwanted:
+        where.append("c.id NOT IN (SELECT conversation_id FROM message WHERE id IN (SELECT rowid FROM search WHERE search MATCH ?))")
+        args.append(unwanted)
+    if query:
+        kinds = "" if p.get("all") else f"AND m.kind IN {READABLE}"
+        db.execute(
+            f"""CREATE TEMP TABLE hit AS SELECT c.id AS conversation, m.id AS message, search.rank AS rank, {FACETS[by]} AS facet,
+                {MONTH} AS month
+                FROM search JOIN message m ON m.id = search.rowid JOIN conversation c ON c.id = m.conversation_id
+                WHERE search MATCH ? {kinds} AND {' AND '.join(where)}""", [query, *args])
+    elif p.get("q", "").strip():
+        db.execute("CREATE TEMP TABLE hit (conversation, message, rank, facet, month)")
+    else:
+        db.execute(
+            f"""CREATE TEMP TABLE hit AS SELECT c.id AS conversation, NULL AS message, 0 AS rank, {FACETS[by]} AS facet,
+                {MONTH} AS month
+                FROM conversation c WHERE {' AND '.join(where)}""", args)
+    return query
+
+
+def search(db, p):
+    by = p.get("by") if p.get("by") in FACETS else "project"
+    query = hits(db, p, by)
+    facets = [dict(r) for r in db.execute("SELECT facet AS value, count(DISTINCT conversation) AS n FROM hit WHERE facet IS NOT NULL GROUP BY facet ORDER BY n DESC, facet")]
+    everything = db.execute("SELECT count(DISTINCT conversation) FROM hit").fetchone()[0]
+    if p.get(by):
+        db.execute(f"DELETE FROM hit WHERE facet IS NULL OR facet NOT IN ({', '.join('?' * len(p[by]))})", p[by])
+    months = [dict(r) for r in db.execute("SELECT month, count(*) AS n, count(DISTINCT conversation) AS conversations FROM hit WHERE month IS NOT NULL GROUP BY month ORDER BY month")]
+    total = db.execute("SELECT count(DISTINCT conversation) AS conversations, count(*) AS hits FROM hit").fetchone()
+    order = "best" if query and p.get("sort") != "date" else "c.updated DESC"
+    rows = db.execute(
+        f"""SELECT c.id, c.provider, c.title, c.project, c.created, c.updated, c.subagent, c.turns, h.hits, h.message
+            FROM (SELECT conversation, message, min(rank) AS best, count(*) AS hits FROM hit GROUP BY conversation) h
+            JOIN conversation c ON c.id = h.conversation ORDER BY {order}, c.id LIMIT ? OFFSET ?""",
+        [int(p.get("limit") or 50), int(p.get("offset") or 0)]).fetchall()
+    results = []
+    for row in rows:
+        result = dict(row)
+        if query:
+            found = db.execute("SELECT snippet(search, 0, char(2), char(3), '…', 16) FROM search WHERE search MATCH ? AND rowid = ?", (query, row["message"])).fetchone()
+            result["snippet"] = found and found[0]
+        results.append(result)
+    return {"total": dict(total), "months": months, "facets": facets, "everything": everything, "results": results}
+
+
+def conversation(db, id, query="", everything=False):
+    row = db.execute("SELECT * FROM conversation WHERE id = ?", (id,)).fetchone()
+    if not row:
+        return None
+    messages = db.execute("SELECT id, role, kind, text, created, model, active, source_id, parent_id FROM message WHERE conversation_id = ? AND kind != 'title' ORDER BY position", (id,))
+    result = dict(row) | {"messages": [dict(m) for m in messages], "usage": json.loads(row["usage"])}
+    wanted, _ = match(query)
+    if wanted:
+        kinds = "" if everything else f"AND kind IN {READABLE}"
+        found = db.execute(f"SELECT id FROM message WHERE conversation_id = ? AND kind != 'title' {kinds} AND id IN (SELECT rowid FROM search WHERE search MATCH ?) ORDER BY position", (id, wanted))
+        result["hits"] = [r[0] for r in found]
+    return result
+
+
+def image(db, id):
+    row = db.execute("""SELECT c.source, c.source_id, m.source_id AS message,
+        (SELECT count(*) FROM message o WHERE o.conversation_id = c.id AND o.source_id = m.source_id AND o.kind = 'image' AND o.position < m.position) AS n
+        FROM message m JOIN conversation c ON c.id = m.conversation_id WHERE m.id = ? AND m.kind = 'image'""", (id,)).fetchone()
+    path = row and DATA / row["source"]
+    if not path or not path.is_file():
+        return None
+    with path.open("rb") as file:
+        return importers.image(file, path, row["source_id"].rsplit("/", 1)[-1], row["message"], row["n"])
+
+
+def meta(db):
+    models = db.execute(f"SELECT DISTINCT {MODEL} AS value, {MAKER} AS maker FROM conversation c WHERE subagent = 0")
+    sources = db.execute("SELECT path, conversations, problems FROM source ORDER BY path").fetchall()
+    problems = [line for s in sources for line in s["problems"].splitlines()]
+    empty = [s["path"] for s in sources if not s["conversations"] and not s["problems"]]
+    months = db.execute("SELECT DISTINCT strftime('%Y-%m', updated, 'unixepoch', 'localtime') FROM conversation WHERE updated IS NOT NULL ORDER BY 1 DESC")
+    return {"months": [r[0] for r in months], "models": [dict(r) for r in models], "status": status, "problems": problems, "empty": empty}
+
+
+def setup():
+    for folder in (DATA, INDEX.parent):
+        folder.mkdir(parents=True, exist_ok=True)
+    version = zlib.crc32(Path(importers.__file__).read_bytes() + SCHEMA.encode()) & 0x7FFFFFFF
+    db = connect()
+    if db.execute("PRAGMA user_version").fetchone()[0] != version:
+        db.close()
+        for suffix in ("", "-wal", "-shm"):
+            Path(f"{INDEX}{suffix}").unlink(missing_ok=True)
+        db = connect()
+    db.executescript(SCHEMA)
+    db.execute(f"PRAGMA user_version = {version}")
+    db.close()

@@ -1,0 +1,71 @@
+@scope (.reader) {
+  :scope {
+    --inset: 24px;
+    padding: 0 var(--inset) var(--inset);
+    overflow-y: auto;
+
+    &:focus-visible { outline-offset: -4px; }
+
+    @media (width < 860px) { --inset: 16px; overflow: visible; }
+  }
+
+  .titlebar {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    height: var(--heading);
+    margin: 0 calc(-1 * var(--inset)) 16px;
+    padding-left: var(--inset);
+    border-bottom: var(--rule);
+    background: var(--bg);
+
+    @media (width < 860px) { padding-left: var(--gutter); border-top: var(--rule); }
+  }
+
+  .title { flex: 1; min-width: 0; font-size: 20px; }
+
+  .close {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 100%;
+    border: 0;
+
+    .cross { width: 14px; height: 14px; }
+
+    @media (width < 860px) { background: none; color: inherit; }
+  }
+
+  .title:focus-visible { outline: none; }
+  .is-keyboard :scope .close:focus-visible { outline: none; box-shadow: var(--mark-bottom); }
+
+  .meta, .hits, .turns, .totals { max-width: 720px; }
+
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+
+    time { margin-right: auto; font-size: 14px; }
+    .tag { font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+  }
+
+  .hits {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-block: 12px 24px;
+
+    button { font-size: 14px; }
+  }
+
+  .turns { display: flow-root; margin-top: 24px; }
+  .totals { padding-bottom: 8px; font-size: 13px; text-align: center; }
+}

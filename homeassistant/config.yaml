@@ -1,0 +1,22 @@
+name: fiche
+version: "0.1.0"
+slug: fiche
+description: Personal archive for AI chats, search everything
+arch:
+  - amd64
+  - aarch64
+init: false
+ingress: true
+ingress_port: 4747
+ingress_stream: true
+panel_title: fiche
+panel_icon: mdi:archive-search-outline
+map:
+  - type: app_config
+    read_only: false
+environment:
+  DATA: /config
+  INDEX: /data/index.db
+  INGRESS: 172.30.32.2
+backup_exclude:
+  - index.db*

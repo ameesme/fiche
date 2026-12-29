@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fiche</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<a id="skip-link" class="skip-link visually-hidden" href="#results">Skip to conversations</a>
+<p id="announce" class="visually-hidden" role="status"></p>
+<header class="masthead">
+  <a class="brand" href="#/">fiche</a>
+  <a id="import-link" class="import-link" href="#/import" aria-label="Import" title="Import"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M10 13V2.5M5.5 7 10 2.5 14.5 7M2.5 13v4.5h15V13"/></svg></a>
+</header>
+<main>
+  <section id="archive" class="archive">
+    <h1 class="visually-hidden">Archive</h1>
+    <div class="search" role="search">
+      <input id="q" class="field" type="search" placeholder="Search" aria-keyshortcuts="/" aria-label="Search the archive" autocomplete="off" spellcheck="false">
+      <span id="count" class="count"></span>
+    </div>
+    <div class="panes">
+      <nav id="months" class="months" aria-label="Months"></nav>
+      <div id="dock" class="dock">
+        <button id="filter-toggle" class="toggle" aria-expanded="false" aria-controls="sidebar" aria-label="Filter"><svg viewBox="0 0 18 16" width="18" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 3h16M1 8h7M1 13h7"/><path class="open" d="m12.5 7.5 3 3-3 3"/><path class="close" d="m15.5 7.5-3 3 3 3"/></svg></button>
+        <span id="dock-count" class="count"></span>
+      </div>
+      <nav id="sidebar" class="sidebar" aria-label="Browse and filter">
+        <div class="tabs" role="group" aria-label="Browse by"></div>
+        <div id="options" class="options"></div>
+        <label id="tool-calls" class="tool-calls" title="Also search inside tool calls, thinking and subagent sessions" hidden><input id="all" class="checkbox" type="checkbox"> Tool calls</label>
+        <div id="chips" class="chips" role="group" aria-label="Active filters"></div>
+      </nav>
+      <div class="handle" data-column="sidebar" role="separator" aria-orientation="vertical" aria-controls="sidebar" aria-label="Sidebar width" tabindex="0"></div>
+      <ol id="results" class="results" role="list" aria-label="Conversations"></ol>
+      <div class="handle" data-column="results" role="separator" aria-orientation="vertical" aria-controls="results" aria-label="List width" tabindex="0"></div>
+      <section id="reader" class="reader" aria-label="Conversation"></section>
+    </div>
+  </section>
+  <section id="import" class="import" aria-label="Import" tabindex="-1" hidden>
+    <h1 class="visually-hidden">Import</h1>
+    <div class="column">
+      <h2 class="heading">Exporting your data</h2>
+      <details class="guide" name="guide">
+        <summary><b>Claude</b><span>Settings → Privacy → Export data</span></summary>
+        <ol>
+          <li>Open <a href="https://claude.ai/settings/data-privacy-controls" target="_blank" rel="noreferrer">Claude privacy settings</a> and click Export data.</li>
+          <li>Wait for the email and open its link while signed in. It expires after 24 hours and may work only once.</li>
+          <li>Got a small manifest file instead of a zip? Open it, it lists a link per part. Save every zip.</li>
+          <li>Drop all zips here.</li>
+        </ol>
+        <p><a href="https://support.claude.com/en/articles/9450526-export-your-claude-data" target="_blank" rel="noreferrer">Claude help</a></p>
+      </details>
+      <details class="guide" name="guide">
+        <summary><b>ChatGPT</b><span>Settings → Data controls → Export data</span></summary>
+        <ol>
+          <li>Open <a href="https://chatgpt.com/#settings/DataControls" target="_blank" rel="noreferrer">ChatGPT data controls</a> and click Export.</li>
+          <li>Wait for the email or text message. That can take up to 7 days.</li>
+          <li>Download the zip within 24 hours, signed in to the same account.</li>
+          <li>Drop the zip here. Business and Enterprise workspaces have no export.</li>
+        </ol>
+        <p><a href="https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data" target="_blank" rel="noreferrer">OpenAI help</a></p>
+      </details>
+      <details class="guide" name="guide">
+        <summary><b>DeepSeek</b><span>Settings → Data → Export data</span></summary>
+        <ol>
+          <li>Open <a href="https://chat.deepseek.com" target="_blank" rel="noreferrer">DeepSeek</a>, then Settings from your profile.</li>
+          <li>Under Data, click Export data.</li>
+          <li>Drop the zip here.</li>
+        </ol>
+      </details>
+      <details class="guide" name="guide">
+        <summary><b>Grok</b><span>accounts.x.ai → Data → Download</span></summary>
+        <ol>
+          <li>Open <a href="https://accounts.x.ai/data" target="_blank" rel="noreferrer">xAI account data</a> with the account you use for Grok.</li>
+          <li>Under Download account data, click Download.</li>
+          <li>Drop the zip here. Chats held inside X may only be in the archive of X itself.</li>
+        </ol>
+      </details>
+      <details class="guide" name="guide">
+        <summary><b>Gemini</b><span>Google Takeout → My Activity → Gemini Apps</span></summary>
+        <ol>
+          <li>Open <a href="https://takeout.google.com" target="_blank" rel="noreferrer">Google Takeout</a> and click Deselect all.</li>
+          <li>Select My Activity. The separate Gemini checkbox only exports Gems, not chats.</li>
+          <li>Under All activity data included, keep only Gemini Apps.</li>
+          <li>Under Multiple formats, change HTML to JSON.</li>
+          <li>Pick .zip as file type, not .tgz, and drop the result here.</li>
+        </ol>
+        <p><a href="https://support.google.com/gemini/answer/16920332" target="_blank" rel="noreferrer">Google help</a></p>
+      </details>
+      <details class="guide" name="guide">
+        <summary><b>Claude Code, Codex, pi</b><span>Terminal → ./sync.sh</span></summary>
+        <ol>
+          <li>Open a terminal in the folder of this project, on the machine that has the sessions.</li>
+          <li>Run <code>./sync.sh</code>. It copies new sessions and imports them right away.</li>
+          <li>Repeat it regularly. Claude Code deletes sessions after 30 days by default.</li>
+        </ol>
+      </details>
+    </div>
+    <div class="column">
+      <h2 class="heading">Import</h2>
+      <label id="dropzone" class="dropzone">Drop exports here, or click to pick files<input id="files" type="file" multiple accept=".zip,.json,.jsonl,.zst"></label>
+      <div class="entry"><span>Files already in <code>data/</code></span><button id="scan" aria-label="Scan data folder">Scan</button></div>
+      <div id="status" class="status"></div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

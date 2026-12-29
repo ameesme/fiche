@@ -1,0 +1,163 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/logo.svg">
+  <img alt="fiche" src="assets/logo.svg" width="260">
+</picture>
+
+> Self-hosted archive for all your AI chats and coding agents. Drop in your full
+> data exports, search everything in an instant.
+
+fiche brings Claude, ChatGPT, Grok, DeepSeek, Gemini, Claude Code, Codex and pi
+together in one archive on your own machine. It reads their full exports as they
+are and finds any line in a fraction of a second.
+
+![fiche in a browser and on a phone](docs/screenshot.png)
+
+## Getting started
+
+```sh
+docker compose up -d --build
+```
+
+Open http://localhost:4747, click the import icon in the top right corner and
+drop in an export. The import page explains where each provider hides the
+button for it.
+
+**Home Assistant**: fiche also runs as an app with a sidebar panel, behind
+Home Assistant's own login. See [homeassistant](homeassistant/README.md).
+
+## How it works
+
+### Files
+
+`data/` is the archive. It holds the exports exactly as you got them, zips stay
+zipped. Back up this folder and you have everything.
+
+The search index is made from those files and can be thrown away. Delete the
+`index` volume and the next start builds it again.
+
+### Importing
+
+Upload in the browser, or put files anywhere under `data/` and hit Scan.
+
+| Source | You need | Checked against |
+| --- | --- | --- |
+| Claude | every zip from the export | a real export |
+| Claude Code, Codex, pi | `./sync.sh` | real sessions |
+| ChatGPT | the export zip or zips | documented format, made-up data |
+| DeepSeek | the export zip, old and v3 layout | open source parsers, made-up data |
+| Grok | the export zip | open source parsers, made-up data |
+| Gemini | Google Takeout, My Activity, Gemini Apps, as JSON | open source parsers, made-up data |
+
+A newer export updates the chats you already have. Chats that are missing from
+it, because you deleted them at the provider, stay in the archive.
+
+### Coding agents
+
+```sh
+./sync.sh
+```
+
+This copies the sessions of Claude Code, Codex and pi from your home folder to
+`data/`. Run it regularly: Claude Code deletes sessions after 30 days by
+default. When a session gets shorter at the source, the longer copy is kept.
+
+### Searching
+
+<img src="docs/search.png" alt="Searching for sourdough in fiche" width="380" align="right">
+
+| Type | Finds |
+| --- | --- |
+| `docker compose` | messages with both words |
+| `dock` | docker, dockerfile, docking |
+| `"exact phrase"` | those words in that order |
+| `docker -podman` | chats that never mention podman |
+
+Tool calls, thinking and subagents are left out until you tick **Tool calls**.
+In a chat they sit collapsed at the spot where they happened.
+
+### Filtering
+
+Tick months, projects, models, sources or sizes in the sidebar. Ticks in one
+list widen the result, ticks in different lists narrow it down. Click the name
+of a month to jump there instead.
+
+<br clear="right">
+
+### On a phone
+
+The same archive in one column. Months become a strip along the top, and the
+filters open from the bar at the bottom.
+
+### Keyboard
+
+| | |
+| --- | --- |
+| <kbd>/</kbd> | go to search |
+| <kbd>↓</kbd> | from search to the first result |
+| <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Home</kbd> <kbd>End</kbd> | move through a list |
+| <kbd>Space</kbd> | tick a filter |
+| <kbd>Enter</kbd> | open a chat |
+| <kbd>n</kbd> <kbd>p</kbd> | next and previous hit in a chat |
+| <kbd>Esc</kbd> | back to the list |
+
+The borders between columns can be dragged. Double-click one, or press
+<kbd>Enter</kbd> on it, to reset it.
+
+## Privacy
+
+Nothing leaves your machine. fiche makes no requests to the outside, and by
+default only answers on `localhost`.
+
+There is no login, so keep it off the public internet. To open it under another
+hostname, publish the port in `compose.yaml` and set
+`HOSTS=localhost,127.0.0.1,your.host` under `environment`.
+
+## How it is made
+
+About 1,000 lines of Python and 700 of JavaScript. No dependencies: only
+Python's standard library, SQLite's full text search and plain JavaScript. No
+framework, no build step.
+
+| File | Does |
+| --- | --- |
+| `importers.py` | turns every export format into the same conversation |
+| `archive.py` | the database, scanning and searching |
+| `server.py` | serves the page and the API, takes uploads |
+| `static/` | the page |
+
+Every provider ends up in the same two tables:
+
+- `conversation`: provider, title, dates, model, project, token usage
+- `message`: role, kind, text, date, model, and whether it is `active`. Messages
+  on an abandoned branch, after an edit or retry, are not.
+
+A new provider is one function in `importers.py` that returns
+`conversation(...)`, and one line in `from_item`. Any change to that file
+rebuilds the index on the next start.
+
+The tests need Python 3.14 or newer:
+
+```sh
+python3 -m unittest tests/test_fiche.py
+```
+
+## Known limits
+
+- Gemini exports loose prompts without saying which chat they came from, so
+  each prompt is its own entry.
+- Mistral is not supported, for lack of a reliable description of its export.
+- Large tool outputs that Claude Code keeps in separate files are archived, but
+  not searchable.
+
+## Credits
+
+The provider marks in `static/logos.svg` come from
+[lobe-icons](https://github.com/lobehub/lobe-icons) (MIT). The logos are
+trademarks of their owners.
+
+This project was made with the help of Claude.
+
+## License
+
+[MIT](LICENSE)
