@@ -14,9 +14,8 @@ from pathlib import Path
 ROOT = Path(tempfile.mkdtemp())
 os.environ |= {"DATA": str(ROOT / "data"), "INDEX": str(ROOT / "index.db")}
 sys.path.insert(0, str(Path(__file__).parent.parent))
-import archive
-import importers
-import server
+from etl import importers
+from server import app, archive
 
 
 def one(item):
@@ -258,11 +257,11 @@ class Archive(unittest.TestCase):
 
 class Ingress(unittest.TestCase):
     def setUp(self):
-        self.server = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        self.server = app.ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
-        self.addCleanup(setattr, server, "INGRESS", server.INGRESS)
+        self.addCleanup(setattr, app, "INGRESS", app.INGRESS)
         archive.setup()
 
     def ask(self, method, path, **options):
@@ -272,9 +271,9 @@ class Ingress(unittest.TestCase):
         return connection.getresponse()
 
     def test_only_the_proxy_gets_in(self):
-        server.INGRESS = "172.30.32.2"
+        app.INGRESS = "172.30.32.2"
         self.assertEqual(self.ask("GET", "/").status, 403)
-        server.INGRESS = "127.0.0.1"
+        app.INGRESS = "127.0.0.1"
         self.assertEqual(self.ask("GET", "/", headers={"Host": "elsewhere"}).status, 200)
 
     def test_chunked_upload_arrives_whole(self):

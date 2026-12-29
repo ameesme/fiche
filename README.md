@@ -1,7 +1,7 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/logo.svg">
-  <img alt="fiche" src="assets/logo.svg" width="260">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/logo.svg">
+  <img alt="fiche" src="docs/logo.svg" width="260">
 </picture>
 
 > Self-hosted archive for all your AI chats and coding agents, searchable instantly.
@@ -50,7 +50,7 @@ Upload in the browser, or put files anywhere under `data/` and hit Scan.
 | Source | You need |
 | --- | --- |
 | Claude | every zip from the export |
-| Claude Code, Codex, pi | `./sync.sh` |
+| Claude Code, Codex, pi | `./etl/sync.sh` |
 | ChatGPT | the export zip or zips |
 | DeepSeek | the export zip, old and v3 layout |
 | Grok | the export zip |
@@ -62,7 +62,7 @@ it, because you deleted them at the provider, stay in the archive.
 ### Coding agents
 
 ```sh
-./sync.sh
+./etl/sync.sh
 ```
 
 This copies the sessions of Claude Code, Codex and pi from your home folder to
@@ -126,12 +126,14 @@ About 1,000 lines of Python and 700 of JavaScript. No dependencies: only
 Python's standard library, SQLite's full text search and plain JavaScript. No
 framework, no build step.
 
-| File | Does |
+| Path | Does |
 | --- | --- |
-| `importers.py` | turns every export format into the same conversation |
-| `archive.py` | the database, scanning and searching |
-| `server.py` | serves the page and the API, takes uploads |
-| `static/` | the page |
+| `etl/sync.sh` | collects the sessions of your coding agents |
+| `etl/importers.py` | turns every export format into the same conversation |
+| `server/archive.py` | the database, scanning and searching |
+| `server/app.py` | serves the page and the API, takes uploads |
+| `web/` | the page |
+| `homeassistant/` | the Home Assistant app |
 
 Every provider ends up in the same two tables:
 
@@ -139,7 +141,7 @@ Every provider ends up in the same two tables:
 - `message`: role, kind, text, date, model, and whether it is `active`. Messages
   on an abandoned branch, after an edit or retry, are not.
 
-A new provider is one function in `importers.py` that returns
+A new provider is one function in `etl/importers.py` that returns
 `conversation(...)`, and one line in `from_item`. Any change to that file
 rebuilds the index on the next start.
 
@@ -159,7 +161,7 @@ python3 -m unittest tests/test_fiche.py
 
 ## Credits
 
-The provider marks in `static/logos.svg` come from
+The provider marks in `web/logos.svg` come from
 [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT). The logos are
 trademarks of their owners.
 

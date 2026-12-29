@@ -7,7 +7,7 @@ import zlib
 from contextlib import closing
 from pathlib import Path
 
-import importers
+from etl import importers
 
 DATA = Path(os.environ.get("DATA", "data"))
 INDEX = Path(os.environ.get("INDEX", "data/index.db"))

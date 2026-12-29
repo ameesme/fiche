@@ -8,9 +8,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl, unquote, urlsplit
 
-import archive
+from server import archive
 
-STATIC = Path(__file__).resolve().parent / "static"
+WEB = Path(__file__).resolve().parents[1] / "web"
 HOSTS = set(os.environ.get("HOSTS", "localhost,127.0.0.1").split(","))
 INGRESS = os.environ.get("INGRESS")
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
@@ -92,8 +92,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.reply(c)
         else:
-            file = (STATIC / (path.lstrip("/") or "index.html")).resolve()
-            if file.is_relative_to(STATIC) and file.is_file():
+            file = (WEB / (path.lstrip("/") or "index.html")).resolve()
+            if file.is_relative_to(WEB) and file.is_file():
                 self.reply(file.read_bytes(), TYPES.get(file.suffix, "application/octet-stream"))
             else:
                 self.reply({"error": "not found"}, code=404)

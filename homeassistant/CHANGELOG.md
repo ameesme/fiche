@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+- `sync.sh` moved to `etl/sync.sh`. Nothing else changes.
+
 ## 0.1.2
 
 - New logo, also in the browser tab.

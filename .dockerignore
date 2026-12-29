@@ -1,11 +1,10 @@
 data
 .git
 tests
-__pycache__
+**/__pycache__
 dist
 homeassistant
 docs
-assets
 .github
 repository.yaml
 LICENSE

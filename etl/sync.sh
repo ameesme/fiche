@@ -1,6 +1,6 @@
 #!/bin/sh
 set -e
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 # cp -c clones on APFS, so copies take no space until the original changes or is pruned
 copy() {
   [ -d "$1" ] || return 0
