@@ -497,7 +497,7 @@ class Scripts(unittest.TestCase):
         (self.root / host / "x_fiche").mkdir(parents=True)
 
     def run_script(self, *command):
-        return subprocess.run(["sh", *command], cwd=self.root / "fiche", capture_output=True, text=True, env={**os.environ, "HOME": str(self.root), "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}"})
+        return subprocess.run(["sh", *command], cwd=self.root / "fiche", capture_output=True, text=True, env={**os.environ, "HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / ".config"), "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}"})
 
     def send(self, host="one"):
         return self.run_script("homeassistant/sync.sh", host)
