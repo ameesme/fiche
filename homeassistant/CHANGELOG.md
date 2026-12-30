@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6
+
+- `./etl/schedule.sh --ha` also sends new chats to Home Assistant every hour.
+- fiche picks up what `./homeassistant/sync.sh` sends without a restart.
+- Chats are still collected when Home Assistant is out of reach, and sent later.
+
 ## 0.1.5
 
 - `./etl/sync.sh --desktop` also collects recently opened chats from the Claude

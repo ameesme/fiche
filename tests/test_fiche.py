@@ -489,7 +489,7 @@ class Scripts(unittest.TestCase):
         for folder in (self.data, self.sessions, self.root / "bin"):
             folder.mkdir(parents=True)
         self.install("one")
-        for name, script in {"ssh": 'host="$1"; shift; eval "$(echo "$*" | sed "s#/app_configs#$HOME/$host#g")"', "ha": 'echo "$@" >> "$HOME/ha.log"', "curl": "exit 1"}.items():
+        for name, script in {"ssh": 'while [ "$1" = -o ]; do shift 2; done; [ ! -e "$HOME/offline" ] || exit 255; host="$1"; shift; eval "$(echo "$*" | sed "s#/app_configs#$HOME/$host#g")"', "curl": "exit 1"}.items():
             (self.root / "bin" / name).write_text(f"#!/bin/sh\n{script}\n")
             (self.root / "bin" / name).chmod(0o755)
 
@@ -538,18 +538,42 @@ class Scripts(unittest.TestCase):
             self.run_script("etl/schedule.sh", "remove")
             self.assertFalse((self.root / file).exists())
 
+    def test_schedule_can_send_to_home_assistant(self):
+        (self.root / "bin/uname").write_text("#!/bin/sh\necho Darwin\n")
+        (self.root / "bin/launchctl").write_text("#!/bin/sh\n")
+        for name in ("uname", "launchctl"):
+            (self.root / "bin" / name).chmod(0o755)
+        for options, expected in ((["--desktop"], ["etl/sync.sh", "--desktop"]), (["--ha"], ["homeassistant/sync.sh"]), (["--ha=one", "--desktop"], ["homeassistant/sync.sh", "--desktop", "one"])):
+            self.assertEqual(self.run_script("etl/schedule.sh", *options).returncode, 0)
+            command = plistlib.loads((self.root / "Library/LaunchAgents/fiche.sync.plist").read_bytes())["ProgramArguments"][1:]
+            self.assertEqual([command[0].split("/fiche/")[1], *command[1:]], expected)
+        (self.sessions / "s.jsonl").write_text("{}")
+        self.assertEqual(self.run_script(*command).returncode, 0)
+        self.assertEqual(self.arrived(), [".scan", "s.jsonl"])
+
+    def test_offline_still_collects_and_sends_later(self):
+        (self.sessions / "s.jsonl").write_text("{}")
+        (self.root / "offline").touch()
+        self.assertNotEqual(self.send().returncode, 0)
+        self.assertTrue((self.data / "agents/claude-code/s.jsonl").exists())
+        (self.root / "offline").unlink()
+        self.assertEqual(self.send().returncode, 0)
+        self.assertEqual(self.arrived(), [".scan", "s.jsonl"])
+
     def test_every_home_assistant_gets_everything(self):
         (self.data / "a.zip").write_text("a")
         self.assertEqual(self.send().returncode, 0)
-        self.assertEqual(self.arrived(), ["a.zip"])
+        self.assertEqual(self.arrived(), [".scan", "a.zip"])
+        (self.root / "one/x_fiche/.scan").unlink()
         self.assertIn("sending 0 files", self.send().stdout)
+        self.assertEqual(self.arrived(), ["a.zip"])
         self.install("two")
         self.send("two")
-        self.assertEqual(self.arrived("two"), ["a.zip"])
+        self.assertEqual(self.arrived("two"), [".scan", "a.zip"])
         shutil.rmtree(self.root / "one")
         self.install("one")
         self.send()
-        self.assertEqual(self.arrived(), ["a.zip"])
+        self.assertEqual(self.arrived(), [".scan", "a.zip"])
 
     def test_failed_packing_is_tried_again(self):
         (self.data / "a.zip").write_text("a")
@@ -558,10 +582,33 @@ class Scripts(unittest.TestCase):
         self.assertEqual(self.send().returncode, 1)
         (self.data / "b.zip").chmod(0o644)
         self.assertEqual(self.send().returncode, 0)
-        self.assertEqual(self.arrived(), ["a.zip", "b.zip"])
+        self.assertEqual(self.arrived(), [".scan", "a.zip", "b.zip"])
 
 
 class Process(unittest.TestCase):
+    def test_marker_starts_a_scan_without_a_restart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder, "data")
+            env = {**os.environ, "DATA": str(data), "INDEX": f"{folder}/index.db", "PORT": "0"}
+            count = lambda: sqlite3.connect(f"{folder}/index.db").execute("SELECT count(*) FROM conversation").fetchone()[0]
+            process = subprocess.Popen([sys.executable, "-m", "server.app"], cwd=Path(__file__).parents[1], env=env, stdout=subprocess.PIPE, text=True)
+            try:
+                process.stdout.readline()
+                time.sleep(1)
+                data.mkdir(exist_ok=True)
+                (data / "c.json").write_text(json.dumps([claude_chat()]))
+                time.sleep(6)
+                self.assertEqual(count(), 0)
+                (data / ".scan").touch()
+                until = time.time() + 15
+                while not count() and time.time() < until:
+                    time.sleep(0.2)
+                self.assertEqual(count(), 1)
+            finally:
+                process.terminate()
+                process.wait(5)
+                process.stdout.close()
+
     def test_stops_when_asked(self):
         with tempfile.TemporaryDirectory() as folder:
             env = {**os.environ, "DATA": f"{folder}/data", "INDEX": f"{folder}/index.db", "PORT": "0"}

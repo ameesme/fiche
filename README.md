@@ -98,7 +98,10 @@ The caches are undocumented, so an update of either app can break this.
 ```
 
 Uses launchd on macOS and a systemd user timer on Linux. Leave out `--desktop`
-to sync only the coding agents.
+to sync only the coding agents. The macOS log is `~/Library/Logs/fiche.log`.
+
+This fills the archive on your computer only. Add `--ha` to also send
+everything new to Home Assistant, see [its documentation](homeassistant/DOCS.md#coding-agents).
 
 ### Searching
 

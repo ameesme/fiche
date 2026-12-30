@@ -19,9 +19,20 @@ Web Terminal app. Clone the repository on your computer and run:
 ```
 
 It collects new sessions, sends everything in `data/` that changed since last
-time and restarts fiche, which imports it. It never deletes anything in Home
+time and tells fiche to import it. It never deletes anything in Home
 Assistant. Another address goes after the script:
 `./homeassistant/sync.sh root@192.168.1.10`.
+
+Add `--desktop`, before the address, to include the Claude and ChatGPT desktop
+apps. To do all of this every hour:
+
+```sh
+./etl/schedule.sh --desktop --ha
+```
+
+Use `--ha=root@192.168.1.10` for another address. SSH has to work without
+asking for a password. If Home Assistant is out of reach, the chats are still
+collected and the next run sends them.
 
 ## Your data
 

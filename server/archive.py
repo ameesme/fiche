@@ -15,6 +15,7 @@ INDEX = Path(os.environ.get("INDEX", "data/index.db"))
 READABLE = ("text", "file", "title")
 PREVIEW = "CASE WHEN kind IN ('file', 'image') OR kind = 'text' AND active THEN text ELSE substr(trim(text, char(9, 10, 13, 32)), 1, 200) END"
 DESKTOP = "desktop/"
+MARKER = DATA / ".scan"
 SUFFIXES = (".zip", ".json", ".jsonl", ".jsonl.zst")
 
 SCHEMA = """
@@ -150,9 +151,20 @@ def scan():
             status.update(running=False, file=None)
 
 
-def work():
+def marked():
+    try:
+        return MARKER.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+def work(pause=5):
+    seen = marked()
     while True:
-        wanted.wait()
+        asked, now = wanted.wait(pause), marked()
+        if not asked and now in (seen, None):
+            continue
+        seen = now
         status["running"] = True
         wanted.clear()
         try:
