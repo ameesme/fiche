@@ -1,11 +1,14 @@
 import base64
+import gzip
 import http.client
 import io
 import json
 import os
+import plistlib
 import shutil
 import signal
 import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
@@ -14,13 +17,14 @@ import time
 import unittest
 import zipfile
 from compression import zstd
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(tempfile.mkdtemp())
 os.environ |= {"DATA": str(ROOT / "data"), "INDEX": str(ROOT / "index.db")}
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from etl import importers
+from etl import desktop, importers
 from server import app, archive
 
 
@@ -190,6 +194,20 @@ class Archive(unittest.TestCase):
         self.drop("4.zip")
         self.assertEqual(self.found("giraffe"), 1)
 
+    def test_desktop_window_never_replaces_an_export(self):
+        full = claude_chat()
+        late = {"uuid": "z", "parent_message_uuid": "gone", "sender": "human", "content": [{"type": "text", "text": "later"}], "created_at": "2026-01-05T00:00:00Z"}
+        window = {"partial": True, "uuid": "c1", "name": None, "updated_at": "2026-01-05T00:00:00Z", "chat_messages": [late]}
+        for order in ((full, "a.zip", window, "desktop/w.json"), (window, "desktop/w.json", full, "a.zip")):
+            with closing(archive.connect()) as db:
+                for item, source in zip(order[::2], order[1::2]):
+                    archive.store(db, one(item), source)
+                row = db.execute("SELECT id, title, source FROM conversation WHERE source_id = 'c1'").fetchone()
+                found = [(m["text"], m["active"]) for m in archive.conversation(db, row["id"])["messages"]]
+                self.assertEqual((row["title"], row["source"]), ("Zoo", "a.zip"))
+                self.assertEqual(found, [("hello zebra", 1), ("first try", 0), ("second try", 1), ("later", 1)])
+                db.rollback()
+
     def test_query_syntax(self):
         self.drop("1.zip", claude_chat(text='café "quoted" C++ foo-bar'))
         for query, count in {"cafe": 1, '"foo bar"': 1, "cafe -quoted": 0, 'c++ "': 1, "AND OR (": 0, "zoo": 1, "***": 0}.items():
@@ -341,6 +359,76 @@ class Archive(unittest.TestCase):
         self.assertEqual(archive.text(self.db, tool["id"])["text"], f"result\n{output}")
 
 
+def varint(n):
+    out = b""
+    while n > 127:
+        out, n = out + bytes([n & 127 | 128]), n >> 7
+    return out + bytes([n])
+
+
+def v8(value):
+    if isinstance(value, dict):
+        return b"o" + b"".join(v8(k) + v8(v) for k, v in value.items()) + b"{" + varint(len(value))
+    if isinstance(value, list):
+        return b"A" + varint(len(value)) + b"".join(map(v8, value)) + b"$\0" + varint(len(value))
+    if isinstance(value, str):
+        return b"c" + varint(len(value.encode("utf-16-le"))) + value.encode("utf-16-le") if not value.isascii() else b'"' + varint(len(value)) + value.encode()
+    return b"N" + struct.pack("<d", value) if isinstance(value, (int, float)) else b"0"
+
+
+def in_journal(value):
+    value = b"\1" + b"\xff\x15\xff\x0f" + v8(value)
+    record = struct.pack("<QI", 1, 1) + b"\1" + varint(3) + b"key" + varint(len(value)) + value
+    return b"\0\0\0\0" + struct.pack("<HB", len(record), 1) + record
+
+
+def in_cache(id, chat):
+    key = f"1/0/https://chatgpt.com/backend-api/conversations/{id}?num_turns=10".encode()
+    return b"\0" * 12 + struct.pack("<I", len(key)) + b"\0" * 8 + key + gzip.compress(json.dumps(chat).encode()) + desktop.END + b"content-encoding: gzip"
+
+
+class Desktop(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        patch = mock.patch.object(desktop, "OUT", self.root / "out")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def window(self, *names, at=1):
+        messages = [{"uuid": n, "parent_message_uuid": f"before-{n}" if i == 0 else names[i - 1], "sender": "human", "content": [{"type": "text", "text": f"zoë {n}"}], "created_at": f"2026-01-0{at}T00:0{i}:00Z"} for i, n in enumerate(names)]
+        folder = self.root / "IndexedDB" / "https_claude.ai_0.indexeddb.leveldb"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "1.log").write_bytes(in_journal({"conversationUuid": "w1", "conversationUpdatedAt": 1.7e12 + at, "writtenAt": at, "tree": {"kind": "hub_transcript", "messages": messages}}))
+        desktop.save("claude", desktop.claude(self.root))
+        return json.loads((self.root / "out/claude/w1.json").read_text())
+
+    def test_claude_windows_add_up(self):
+        self.window("a", "b")
+        c = one(self.window("y", "z", at=2))
+        self.assertEqual(texts(c), ["zoë a", "zoë b", "zoë y", "zoë z"])
+
+    def test_chatgpt_pages(self):
+        cache, id = self.root / "Default/Cache/Cache_Data", "0" * 8 + "-1111-2222-3333-" + "4" * 12
+        cache.mkdir(parents=True)
+        say = lambda id, parent, role: {"id": id, "author": {"role": role}, "content": {"content_type": "text", "parts": [id]}, "metadata": {"parent_id": parent}}
+        chat = {"conversation_id": id, "title": "T", "update_time": 2, "current_node": "c", "messages": [say("a", "root", "user"), say("b", "a", "assistant"), say("c", "gone", "user")]}
+        (cache / "x_0").write_bytes(in_cache(id, chat))
+        (cache / "y_0").write_bytes(b"broken" * 9)
+        desktop.save("chatgpt", desktop.chatgpt(self.root))
+        self.assertEqual(texts(one(json.loads((self.root / f"out/chatgpt/{id}.json").read_text()))), ["a", "b", "c"])
+        (cache / "x_0").write_bytes(in_cache(id, chat | {"conversation_id": "tmp", "is_temporary_chat": True}))
+        self.assertEqual(list(desktop.chatgpt(self.root)), [])
+
+    def test_snappy(self):
+        self.assertEqual(desktop.snappy(b"\x0a\x04ab\x1d\x02"[:3] + b"b" + b"\x11\x02"), b"ab" * 5)
+
+    @unittest.skipUnless(shutil.which("brotli"), "needs the brotli command")
+    def test_brotli_grows_its_buffer(self):
+        text = b"zebra " * 500_000
+        self.assertEqual(desktop.brotli(subprocess.run(["brotli", "-c"], input=text, capture_output=True).stdout), text)
+
+
 class Ingress(unittest.TestCase):
     def setUp(self):
         self.server = app.ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
@@ -426,6 +514,29 @@ class Scripts(unittest.TestCase):
         self.run_script("etl/sync.sh")
         copies = sorted((self.data / "agents" / "claude-code").glob("*.jsonl"), key=lambda p: p.stat().st_size)
         self.assertEqual([p.read_text() for p in copies], ["short", "long " * 20])
+
+    def test_desktop_is_opt_in_and_leaves_audit_logs(self):
+        cowork = self.root / ".config/Claude/local-agent-mode-sessions/a/local_b"
+        (cowork / ".claude/projects/p").mkdir(parents=True)
+        (cowork / "audit.jsonl").write_text("{}")
+        (cowork / ".claude/projects/p/s.jsonl").write_text("{}")
+        self.run_script("etl/sync.sh")
+        self.assertFalse((self.data / "agents/claude-cowork").exists())
+        self.assertEqual(self.run_script("etl/sync.sh", "--desktop").returncode, 0)
+        self.assertEqual([p.name for p in (self.data / "agents/claude-cowork").rglob("*.jsonl")], ["s.jsonl"])
+
+    def test_schedule_on_both_systems(self):
+        for system, file in (("Darwin", "Library/LaunchAgents/fiche.sync.plist"), ("Linux", ".config/systemd/user/fiche-sync.service")):
+            for name, script in {"uname": f"echo {system}", "launchctl": "exit 0", "systemctl": "exit 0"}.items():
+                (self.root / "bin" / name).write_text(f"#!/bin/sh\n{script}\n")
+                (self.root / "bin" / name).chmod(0o755)
+            self.assertEqual(self.run_script("etl/schedule.sh", "--desktop").returncode, 0)
+            text = (self.root / file).read_text()
+            self.assertIn("--desktop", text)
+            if system == "Darwin":
+                self.assertEqual(plistlib.loads(text.encode())["ProgramArguments"][0], "/bin/sh")
+            self.run_script("etl/schedule.sh", "remove")
+            self.assertFalse((self.root / file).exists())
 
     def test_every_home_assistant_gets_everything(self):
         (self.data / "a.zip").write_text("a")

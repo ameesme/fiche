@@ -21,4 +21,11 @@ copy ~/.claude/projects claude-code
 copy ~/.codex/sessions codex
 copy ~/.codex/archived_sessions codex-archived
 copy ~/.pi/agent/sessions pi
+if [ "$1" = "--desktop" ]; then
+  for app in "$HOME/Library/Application Support/Claude" "$HOME/.config/Claude"; do
+    [ -d "$app/local-agent-mode-sessions" ] || continue
+    find "$app/local-agent-mode-sessions" -type d -path '*/.claude/projects' -prune | while IFS= read -r folder; do copy "$folder" claude-cowork; done | tail -n 1
+  done
+  python3 etl/desktop.py || echo "the desktop apps were skipped, this needs python3" >&2
+fi
 curl -fsS -X POST -H 'X-Fiche: 1' "http://localhost:${PORT:-4747}/api/scan" >/dev/null 2>&1 || echo "fiche is not running, the next start picks these up"

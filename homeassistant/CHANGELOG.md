@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.5
+
+- `./etl/sync.sh --desktop` also collects recently opened chats from the Claude
+  and ChatGPT desktop apps, and Cowork sessions.
+- `./etl/schedule.sh` runs the sync every hour on macOS and Linux.
+- Part of a chat from a desktop app adds to a full export and never replaces it.
+
+The index is rebuilt once after this update.
+
 ## 0.1.4
 
 - Searching for a single letter is much faster.

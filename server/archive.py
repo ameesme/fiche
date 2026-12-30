@@ -14,6 +14,7 @@ DATA = Path(os.environ.get("DATA", "data"))
 INDEX = Path(os.environ.get("INDEX", "data/index.db"))
 READABLE = ("text", "file", "title")
 PREVIEW = "CASE WHEN kind IN ('file', 'image') OR kind = 'text' AND active THEN text ELSE substr(trim(text, char(9, 10, 13, 32)), 1, 200) END"
+DESKTOP = "desktop/"
 SUFFIXES = (".zip", ".json", ".jsonl", ".jsonl.zst")
 
 SCHEMA = """
@@ -52,14 +53,38 @@ def clean(text):
     return str(text).encode("utf-16", "surrogatepass").decode("utf-16", "replace").replace("\0", "")
 
 
+def stored(db, id):
+    messages = {}
+    for row in db.execute("SELECT * FROM message WHERE conversation_id = ? AND kind != 'title' ORDER BY position", (id,)):
+        m = messages.setdefault(row["source_id"], {"id": row["source_id"], "parent": row["parent_id"], "parts": [], **{key: row[key] for key in ("role", "created", "model", "active")}})
+        m["parts"].append((row["kind"], row["text"]))
+    return list(messages.values())
+
+
+def join(export, recent):
+    ids, start = {m["id"] for m in recent}, min((m["created"] or 0 for m in recent), default=0)
+    return [m | {"active": m["active"] and (m["created"] or 0) <= start} for m in export if m["id"] not in ids] + recent
+
+
 def store(db, c, source):
     count = sum(len(m["parts"]) for m in c["messages"])
     if not count:
         return False
-    old = db.execute("SELECT id, updated, messages FROM conversation WHERE provider = ? AND source_id = ?", (c["provider"], c["id"])).fetchone()
+    old = db.execute("SELECT id, title, created, updated, messages, source FROM conversation WHERE provider = ? AND source_id = ?", (c["provider"], c["id"])).fetchone()
     if old:
-        if (c["updated"] or 0, count) < (old["updated"] or 0, old["messages"]):
+        newer, desktop = (c["updated"] or 0) > (old["updated"] or 0), source.startswith(DESKTOP)
+        # a desktop app often keeps only the end of a chat, so it adds to an export and never replaces it
+        if desktop and not old["source"].startswith(DESKTOP):
+            if not newer:
+                return False
+            c = c | {"messages": join(stored(db, old["id"]), c["messages"]), "title": old["title"], "created": old["created"]}
+            source = old["source"]
+        elif not desktop and old["source"].startswith(DESKTOP):
+            if (c["updated"] or 0) < (old["updated"] or 0):
+                c = c | {"messages": join(c["messages"], stored(db, old["id"])), "updated": old["updated"]}
+        elif (c["updated"] or 0, count) < (old["updated"] or 0, old["messages"]):
             return False
+        count = sum(len(m["parts"]) for m in c["messages"])
         db.execute("DELETE FROM message WHERE conversation_id = ?", (old["id"],))
         db.execute("DELETE FROM conversation WHERE id = ?", (old["id"],))
     turns = sum(m["role"] == "user" and m["active"] and any(kind in ("text", "file", "image") for kind, _ in m["parts"]) for m in c["messages"])

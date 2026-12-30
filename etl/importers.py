@@ -20,6 +20,7 @@ TRANSCRIPT = re.compile(r"\.jsonl(\.zst)?$")
 PICTURES = ("image/png", "image/jpeg", "image/webp", "image/gif")
 MARKERS = re.compile("[\ue200-\ue204]")
 TEMPORARY = (OSError, MemoryError)
+ROOTS = ("00000000-", "client-created-root")
 
 
 class Unknown(Exception):
@@ -141,8 +142,9 @@ def conversation(provider, id, title, messages, created=None, updated=None, mode
     }
 
 
-def thread(messages, leaf=None):
+def thread(messages, leaf=None, gaps=False):
     nodes = {m["id"]: m for m in messages}
+    before = dict(zip(list(nodes)[1:], nodes)) if gaps else {}
     children, roots = {}, []
     for m in nodes.values():
         if m["parent"] in nodes and m["parent"] != m["id"]:
@@ -154,7 +156,8 @@ def thread(messages, leaf=None):
     path = set()
     while leaf in nodes and leaf not in path:
         path.add(leaf)
-        leaf = nodes[leaf]["parent"]
+        parent = nodes[leaf]["parent"]
+        leaf = parent if parent in nodes or str(parent).startswith(ROOTS) else before.get(leaf)
     ordered, seen, stack = [], set(), roots[::-1]
     while stack:
         m = stack.pop()
@@ -195,7 +198,7 @@ def claude(c):
             parts.append(part("file", f.get("file_name") or "[file]"))
         role = "user" if m.get("sender") == "human" else "assistant"
         messages.append(message(m["uuid"], m.get("parent_message_uuid"), role, parts, m.get("created_at")))
-    messages = thread(messages, c.get("current_leaf_message_uuid"))
+    messages = thread(messages, c.get("current_leaf_message_uuid"), c.get("partial"))
     return conversation("claude", c["uuid"], c.get("name"), messages, c.get("created_at"), c.get("updated_at"), c.get("model"))
 
 
@@ -284,7 +287,7 @@ def chatgpt(c):
                 orphan["parent"] = id
     gizmos = (c.get("gizmo_id"), c.get("conversation_template_id"))
     project = next((g for g in gizmos if g and g.startswith("g-p-")), None)
-    return conversation("chatgpt", c.get("conversation_id") or c.get("id"), c.get("title"), thread(messages, c.get("current_node")),
+    return conversation("chatgpt", c.get("conversation_id") or c.get("id"), c.get("title"), thread(messages, c.get("current_node"), c.get("partial")),
                         c.get("create_time"), c.get("update_time"), c.get("default_model_slug"), project)
 
 

@@ -96,6 +96,14 @@
           <li>Repeat it regularly. Claude Code deletes sessions after 30 days by default.</li>
         </ol>
       </details>
+      <details class="guide" name="guide">
+        <summary><b>Claude and ChatGPT desktop apps</b><span>Terminal → ./etl/sync.sh --desktop</span></summary>
+        <ol>
+          <li>Open a terminal in the folder of this project, on the machine that has the apps.</li>
+          <li>Run <code>./etl/sync.sh --desktop</code>. It reads the chats you opened recently from the apps' caches.</li>
+          <li>Run <code>./etl/schedule.sh --desktop</code> to repeat it every hour. For your full history, use an export.</li>
+        </ol>
+      </details>
     </div>
     <div class="column">
       <h2 class="heading">Import</h2>

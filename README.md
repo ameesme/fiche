@@ -51,6 +51,7 @@ Upload in the browser, or put files anywhere under `data/` and hit Scan.
 | --- | --- |
 | Claude | every zip from the export |
 | Claude Code, Codex, pi | `./etl/sync.sh` |
+| Claude and ChatGPT desktop apps | `./etl/sync.sh --desktop` |
 | ChatGPT | the export zip or zips |
 | DeepSeek | the export zip, old and v3 layout |
 | Grok | the export zip |
@@ -69,6 +70,35 @@ This copies the sessions of Claude Code, Codex and pi from your home folder to
 `data/`. Run it regularly: Claude Code deletes sessions after 30 days by
 default. When a session gets shorter at the source, the longer
 copy stays in the archive as a chat of its own.
+
+### Desktop apps
+
+```sh
+./etl/sync.sh --desktop
+```
+
+This also reads what the Claude and ChatGPT desktop apps left on your disk, on
+macOS and Linux: Cowork sessions, and the chats in the apps' own caches. It
+makes no requests to either provider and does not touch your login. It needs
+Python 3.9 or newer.
+
+Those caches hold only chats you opened recently, and of a long Claude chat
+often just the last part. Every run adds to the archive what the last one did
+not have, so an hourly run keeps most of what you open. A full export is still
+the only way to get everything, and is never replaced by a shorter copy from an
+app. Temporary chats are skipped.
+
+The caches are undocumented, so an update of either app can break this.
+
+### Every hour
+
+```sh
+./etl/schedule.sh --desktop
+./etl/schedule.sh remove
+```
+
+Uses launchd on macOS and a systemd user timer on Linux. Leave out `--desktop`
+to sync only the coding agents.
 
 ### Searching
 
@@ -123,13 +153,15 @@ hostname, publish the port in `compose.yaml` and set
 
 ## How it is made
 
-About 1,000 lines of Python and 700 of JavaScript. No dependencies: only
+About 1,500 lines of Python and 700 of JavaScript. No dependencies: only
 Python's standard library, SQLite's full text search and plain JavaScript. No
 framework, no build step.
 
 | Path | Does |
 | --- | --- |
 | `etl/sync.sh` | collects the sessions of your coding agents |
+| `etl/desktop.py` | reads chats from the caches of the Claude and ChatGPT desktop apps |
+| `etl/schedule.sh` | runs the sync every hour |
 | `etl/importers.py` | turns every export format into the same conversation |
 | `server/archive.py` | the database, scanning and searching |
 | `server/app.py` | serves the page and the API, takes uploads |
