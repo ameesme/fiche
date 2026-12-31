@@ -206,3 +206,5 @@ This project was made with the help of Claude.
 ## License
 
 [MIT](LICENSE)
+
+A project by [amaranth studio](https://amaranthstudio.com/).
