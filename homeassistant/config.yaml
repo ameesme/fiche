@@ -1,9 +1,9 @@
 name: fiche
-version: "0.1.6"
+version: "0.1.7"
 slug: fiche
 description: Archive for all your AI chats and coding agents, searchable instantly
-url: https://github.com/ameesme/fiche
-image: ghcr.io/ameesme/fiche
+url: https://github.com/amaranthstudio-com/fiche
+image: ghcr.io/amaranthstudio-com/fiche
 arch:
   - amd64
   - aarch64

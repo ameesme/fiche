@@ -27,7 +27,7 @@ button for it.
 fiche also runs as an app with a sidebar panel, behind Home Assistant's own
 login.
 
-[![Add the fiche repository to your Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fameesme%2Ffiche)
+[![Add the fiche repository to your Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Famaranthstudio-com%2Ffiche)
 
 Add the repository with the button, then install **fiche** from the app store.
 [The app's documentation](homeassistant/DOCS.md) covers sending your coding

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.7
+
+- fiche moved to `amaranthstudio-com/fiche` on GitHub, and its image moved along.
+
 ## 0.1.6
 
 - `./etl/schedule.sh --ha` also sends new chats to Home Assistant every hour.
